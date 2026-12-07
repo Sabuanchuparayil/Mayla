@@ -16,6 +16,12 @@ const eslintConfig = defineConfig([
     },
   },
   {
+    // Process entry points and CLI scripts exist to write to stdout (startup
+    // banner, seed progress, smoke-test result); app code keeps the rule.
+    files: ['server.ts', 'prisma/seed.ts', 'scripts/**'],
+    rules: { 'no-console': 'off' },
+  },
+  {
     // Importing next/server outside the routing layer breaks the custom server:
     // it loads before Next prepares, so Next caches a fake AsyncLocalStorage
     // and every request throws an invariant. Shared libs return a plain

@@ -58,7 +58,7 @@ export async function sendPushToUser(
   if (subs.length === 0) return { sent: 0 };
 
   if (isPushMockMode()) {
-    console.info('[push]', userId, payload.title, payload.body);
+    console.warn('[push:mock]', userId, payload.title, payload.body);
     return { sent: subs.length, mock: true };
   }
 
