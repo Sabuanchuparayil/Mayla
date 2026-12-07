@@ -28,7 +28,7 @@ export default async function OnboardingPage() {
 
   return (
     <div className="flex min-h-[60vh] items-center justify-center">
-      <OnboardingForm defaults={defaults} />
+      <OnboardingForm userId={user.id} defaults={defaults} />
     </div>
   );
 }

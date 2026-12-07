@@ -5,16 +5,25 @@ import { TodayRows } from '@/components/discover/today-rows';
 import { Card } from '@/components/ui/card';
 import { ProfileCompletenessBanner } from '@/components/profile/completeness-banner';
 import { requireServerUser } from '@/lib/auth/server';
+import { InviteCodeChip } from '@/components/referral/invite-code-chip';
+import { ProfileQuestion } from '@/components/profile/profile-question';
+import { db } from '@/lib/db';
 import { getTodayRows } from '@/lib/today';
 
 export default async function DiscoverPage() {
   const user = await requireServerUser();
-  const today = await getTodayRows(user.id, user.verified);
+  const [today, matchCount, referral] = await Promise.all([
+    getTodayRows(user.id, user.verified),
+    db.match.count({ where: { OR: [{ userAId: user.id }, { userBId: user.id }] } }),
+    db.referral.findUnique({ where: { referredId: user.id }, select: { id: true } }),
+  ]);
 
   return (
     <div className="space-y-6">
       <TodayRows rows={today} />
-      <ProfileCompletenessBanner />
+      {referral ? null : <InviteCodeChip />}
+      {/* Once there is a match there is a reason to fill the profile in, one question at a time. */}
+      {matchCount > 0 ? <ProfileQuestion /> : <ProfileCompletenessBanner />}
       <DiscoverFeed />
       <Card className="flex items-center justify-between gap-3 p-4">
         <div>

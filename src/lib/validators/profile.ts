@@ -58,8 +58,9 @@ export const onboardingProfileSchema = z.object({
   avatarUrl: z.string().max(2048).nullable().optional(),
   birthDate: z.string().datetime(),
   gender: z.string().min(1).max(30),
-  nationality: z.string().min(1).max(10),
-  languages: z.array(z.string().max(50)).min(1).max(MAX_PROFILE_LANGUAGES),
+  // Skippable at signup; filled in later through profile prompts.
+  nationality: z.string().min(1).max(10).optional(),
+  languages: z.array(z.string().max(50)).max(MAX_PROFILE_LANGUAGES).optional(),
   education: z.string().max(100).optional(),
   jobTitle: z.string().max(100).optional(),
   industry: z.string().max(100).optional(),
@@ -67,7 +68,8 @@ export const onboardingProfileSchema = z.object({
   lifestyle: z.array(z.string().max(50)).max(15).optional(),
   interests: z.array(z.string().max(50)).max(20).optional(),
   personalityPrompts: z.array(personalityPromptSchema).max(3).optional(),
-  photos: z.array(z.string().max(2048)).max(6).optional(),
+  // A profile with no photo is dead on arrival, so the first one is part of signing up.
+  photos: z.array(z.string().max(2048)).min(1, 'Add a photo to continue').max(6),
   smoking: z.string().max(30).optional(),
   drinking: z.string().max(30).optional(),
   exercise: z.string().max(30).optional(),

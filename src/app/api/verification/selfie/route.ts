@@ -21,7 +21,17 @@ export async function POST(request: Request) {
       throw new AppError(ErrorCodes.FORBIDDEN, 'Invalid image key', 403);
     }
 
-    const result = await verifySelfie(body.imageKey);
+    // Only photos this person uploaded count as the face to match against.
+    const profile = await db.profile.findUnique({
+      where: { userId: user.id },
+      select: { photos: true },
+    });
+    const ownPhotoKeys = (Array.isArray(profile?.photos) ? profile.photos : []).filter(
+      (photo): photo is string =>
+        typeof photo === 'string' && photo.startsWith(`uploads/${user.id}/`),
+    );
+
+    const result = await verifySelfie(body.imageKey, ownPhotoKeys);
 
     if (result.verified) {
       await db.user.update({
