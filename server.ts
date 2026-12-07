@@ -4,6 +4,7 @@ import { createServer } from 'http';
 import next from 'next';
 import mongoose from 'mongoose';
 import { Server as SocketIOServer } from 'socket.io';
+import { createAdapter } from '@socket.io/redis-adapter';
 
 const dev = process.env.NODE_ENV !== 'production';
 const hostname = process.env.BIND_HOST ?? '0.0.0.0';
@@ -73,6 +74,15 @@ async function start() {
     path: '/socket.io',
   });
 
+  // Every replica publishes room events through Redis, so a message sent on one
+  // node reaches a user connected to another. Needed before running two replicas.
+  const adapterPub = redis.duplicate();
+  const adapterSub = redis.duplicate();
+  for (const client of [adapterPub, adapterSub]) {
+    client.on('error', (err) => console.error('[Redis adapter] Error:', err));
+  }
+  io.adapter(createAdapter(adapterPub, adapterSub));
+
   registerSocketHandlers(io);
   setSocketServer(io);
 
@@ -94,7 +104,7 @@ async function start() {
     await disconnectDb();
 
     console.log('[shutdown] Disconnecting Redis...');
-    await redis.quit();
+    await Promise.all([redis.quit(), adapterPub.quit(), adapterSub.quit()]);
 
     console.log('[shutdown] Disconnecting MongoDB...');
     await mongoose.disconnect();

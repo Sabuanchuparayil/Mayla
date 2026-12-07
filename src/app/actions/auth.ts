@@ -22,7 +22,7 @@ export async function loginAction(formData: FormData) {
       { email, password },
       { ip, userAgent: headersList.get('user-agent') ?? undefined },
     );
-    destination = result.user.onboardingCompleted ? '/dashboard' : '/onboarding';
+    destination = result.user.onboardingCompleted ? '/discover' : '/onboarding';
   } catch (error) {
     if (error instanceof AppError) {
       redirect(`/login?error=${encodeURIComponent(error.message)}`);

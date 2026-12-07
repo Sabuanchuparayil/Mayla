@@ -1,31 +1,36 @@
+import Link from 'next/link';
 import { DiscoverFeed } from '@/components/discover/discover-feed';
 import { DiscoverSecondaryPanels } from '@/components/discover/discover-secondary-panels';
+import { TodayRows } from '@/components/discover/today-rows';
+import { Card } from '@/components/ui/card';
 import { ProfileCompletenessBanner } from '@/components/profile/completeness-banner';
+import { requireServerUser } from '@/lib/auth/server';
+import { getTodayRows } from '@/lib/today';
 
-export default function DiscoverPage() {
+export default async function DiscoverPage() {
+  const user = await requireServerUser();
+  const today = await getTodayRows(user.id, user.verified);
+
   return (
     <div className="space-y-6">
-      <div className="animate-fade-up">
-        <h1 className="font-[family-name:var(--font-playfair)] text-2xl font-semibold tracking-tight">
-          Discover
-        </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Swipe on verified profiles near you
-        </p>
-      </div>
+      <TodayRows rows={today} />
       <ProfileCompletenessBanner />
       <DiscoverFeed />
-      <details className="group rounded-2xl border border-card-border bg-card/50">
-        <summary className="cursor-pointer list-none px-4 py-3 text-sm font-semibold text-muted-foreground marker:content-none [&::-webkit-details-marker]:hidden">
-          <span className="flex items-center justify-between">
-            More for you
-            <span className="text-xs font-normal transition-transform group-open:rotate-180">▼</span>
-          </span>
-        </summary>
-        <div className="border-t border-card-border px-4 pb-4 pt-2">
-          <DiscoverSecondaryPanels />
+      <Card className="flex items-center justify-between gap-3 p-4">
+        <div>
+          <p className="text-sm font-medium">Better together</p>
+          <p className="text-xs text-muted-foreground">
+            Start a squad with friends and unlock perks as it grows.
+          </p>
         </div>
-      </details>
+        <Link
+          href="/settings#squads"
+          className="rounded-full border border-card-border px-4 py-2 text-xs font-medium hover:bg-warm-200/50"
+        >
+          Open squads
+        </Link>
+      </Card>
+      <DiscoverSecondaryPanels />
     </div>
   );
 }

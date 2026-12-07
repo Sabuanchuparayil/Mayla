@@ -170,7 +170,7 @@ export function OnboardingForm({ defaults }: { defaults?: OnboardingDefaults }) 
     }
 
     clearStoredInviteCode();
-    router.push('/dashboard');
+    router.push('/discover');
     router.refresh();
   }
 

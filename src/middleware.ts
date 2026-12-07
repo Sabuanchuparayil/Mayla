@@ -67,6 +67,9 @@ function isProtectedPage(pathname: string): boolean {
   return [
     '/dashboard',
     '/discover',
+    '/likes',
+    '/events',
+    '/gifts',
     '/nearby',
     '/chat',
     '/profile',
@@ -126,8 +129,8 @@ export async function middleware(request: NextRequest) {
 
   if (isPublicPath(pathname)) {
     if (session && isAuthPath(pathname)) {
-      const raw = request.nextUrl.searchParams.get('redirect') ?? '/dashboard';
-      const redirect = isSafeRedirect(raw) ? raw : '/dashboard';
+      const raw = request.nextUrl.searchParams.get('redirect') ?? '/discover';
+      const redirect = isSafeRedirect(raw) ? raw : '/discover';
       return withCsp(
         withPathname(NextResponse.redirect(new URL(redirect, request.url)), pathname),
       );
@@ -158,7 +161,7 @@ export async function middleware(request: NextRequest) {
 
   if (session && pathname.startsWith('/admin') && session.role !== 'ADMIN') {
     return withCsp(
-      withPathname(NextResponse.redirect(new URL('/dashboard', request.url)), pathname),
+      withPathname(NextResponse.redirect(new URL('/discover', request.url)), pathname),
     );
   }
 

@@ -8,6 +8,7 @@ export type Locale = 'en';
 const MESSAGES: Record<Locale, Record<string, string>> = {
   en: {
     discover: 'Discover',
+    likes: 'Likes',
     likesYou: 'Likes You',
     events: 'Events',
     gifts: 'Gifts',

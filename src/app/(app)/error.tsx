@@ -30,7 +30,7 @@ export default function AppError({
             Try again
           </button>
           <a
-            href="/dashboard"
+            href="/discover"
             className="rounded-xl border border-primary/20 px-6 py-2 text-sm font-medium text-primary"
           >
             Dashboard

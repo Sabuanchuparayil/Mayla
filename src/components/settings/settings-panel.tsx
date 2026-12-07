@@ -136,7 +136,9 @@ export function SettingsPanel() {
       </Card>
 
       <ReferralDashboard />
-      <SquadPanel />
+      <div id="squads">
+        <SquadPanel />
+      </div>
 
       <PreferencesPanel />
 

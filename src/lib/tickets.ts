@@ -38,7 +38,7 @@ async function lockEvent(tx: Tx, eventId: string) {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`event:${eventId}`}))`;
 }
 
-async function seatsTaken(tx: Tx, eventId: string): Promise<number> {
+async function seatsTaken(tx: Pick<Tx, 'ticket' | 'eventOrder'>, eventId: string): Promise<number> {
   const [tickets, held] = await Promise.all([
     tx.ticket.count({ where: { eventId, status: { in: ['VALID', 'CHECKED_IN'] } } }),
     tx.eventOrder.aggregate({
@@ -352,4 +352,10 @@ export async function checkInTicket(eventId: string, code: string): Promise<Chec
   }
   if (ticket.status === 'REFUNDED') return { result: 'refunded' };
   return { result: 'already_used', checkedInAt: ticket.checkedInAt?.toISOString() ?? null };
+}
+
+/** Places still open, or null when the event has no cap. */
+export async function seatsLeft(eventId: string, maxAttendees: number | null): Promise<number | null> {
+  if (maxAttendees === null) return null;
+  return Math.max(0, maxAttendees - (await seatsTaken(db, eventId)));
 }

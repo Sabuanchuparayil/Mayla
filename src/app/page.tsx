@@ -60,7 +60,7 @@ export default async function HomePage() {
           </div>
           <div className="flex items-center gap-3">
             {user ? (
-              <Button href="/dashboard">Dashboard</Button>
+              <Button href="/discover">Open Mayla</Button>
             ) : (
               <>
                 <Button href="/verify" variant="ghost" size="sm">
