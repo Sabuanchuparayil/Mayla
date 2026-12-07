@@ -14,7 +14,9 @@ function otpKey(phone: string): string {
 }
 
 export function generateOtp(): string {
-  if (process.env.NODE_ENV !== 'production' || process.env.OTP_HARDCODED === 'true') {
+  // A fixed code exists only for local development and tests. Production always
+  // gets a random code; there is no env switch that can turn this off.
+  if (process.env.NODE_ENV !== 'production') {
     return TEST_OTP;
   }
   return String(randomInt(100000, 999999));

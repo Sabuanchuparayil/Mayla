@@ -22,6 +22,7 @@
     "infra:verify": "bash scripts/infra/verify.sh",
     "infra:fix-prod-env": "bash scripts/infra/fix-prod-env.sh",
     "test:flows": "bash scripts/curl-user-flows.sh",
+    "test:smoke": "node scripts/smoke-dev-server.mjs",
     "type-check": "tsc --noEmit"
   },
   "dependencies": {

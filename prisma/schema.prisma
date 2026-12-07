@@ -47,12 +47,14 @@ model User {
   referralCode        String?   @unique
   referralCodeCustomized Boolean @default(false)
   referralBadges      Json      @default("[]")
+  shareNameInInvites  Boolean   @default(false)
   priorityBoostUntil  DateTime?
   referralsMade       Referral[] @relation("referralsMade")
   referredBy          Referral?  @relation("referredBy")
   squadsOwned         Squad[]    @relation("squadOwned")
   squadMemberships    SquadMember[]
   squadVouches        SquadVouch[]
+  waitlistEntry       WaitlistEntry?
 
   @@map("users")
 }
@@ -285,6 +287,29 @@ model UserReport {
   @@map("user_reports")
 }
 
+model WaitlistEntry {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  city      String
+  gender    String
+  createdAt DateTime @default(now())
+
+  @@index([city])
+  @@map("waitlist_entries")
+}
+
+model StripeEvent {
+  id          String    @id
+  type        String
+  /// Set once the handler finished. A row without it is a claim: another
+  /// delivery is (or was) mid-flight, and may be taken over once it goes stale.
+  processedAt DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@map("stripe_events")
+}
+
 model Subscription {
   id                   String             @id @default(cuid())
   userId               String             @unique
@@ -294,6 +319,9 @@ model Subscription {
   stripeCustomerId     String?
   stripeSubscriptionId String?
   expiresAt            DateTime?
+  /// Stripe `created` of the newest lifecycle event applied, so a delayed older
+  /// event cannot undo a newer one.
+  lastStripeEventAt    DateTime?
   createdAt            DateTime           @default(now())
   updatedAt            DateTime           @updatedAt
 
@@ -421,6 +449,7 @@ enum SubscriptionStatus {
   ACTIVE
   CANCELLED
   EXPIRED
+  PAST_DUE
 }
 
 enum DateRequestStatus {
@@ -457,4 +486,5 @@ enum ReferralStatus {
 enum SquadRole {
   OWNER
   MEMBER
+  HOST
 }

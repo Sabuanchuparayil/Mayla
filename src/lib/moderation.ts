@@ -57,9 +57,11 @@ export async function resolveReport(
     await recordReportAgainst(report.reportedId);
     scheduleGentlemanScoreRefresh(report.reportedId);
     if (action === 'BAN') {
+      // Suspend rather than reset onboarding: the account keeps its history for
+      // moderation, but drops out of discovery, match lists and chat access.
       await db.user.update({
         where: { id: report.reportedId },
-        data: { onboardingCompleted: false },
+        data: { suspendedAt: new Date() },
       });
     }
     return db.userReport.update({

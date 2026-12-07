@@ -2,7 +2,7 @@ import { SignJWT, jwtVerify, type JWTPayload } from 'jose';
 import { randomUUID } from 'crypto';
 import { getEnv } from '@/lib/env';
 
-export type TokenType = 'access' | 'refresh';
+export type TokenType = 'access' | 'refresh' | 'socket';
 
 export type TokenPayload = JWTPayload & {
   sub: string;
@@ -67,6 +67,28 @@ export async function signRefreshToken(
 export async function verifyAccessToken(token: string): Promise<TokenPayload> {
   const { payload } = await jwtVerify(token, accessSecret());
   if (payload.type !== 'access') {
+    throw new Error('Invalid token type');
+  }
+  return payload as TokenPayload;
+}
+
+/**
+ * Short-lived token handed to the Socket.IO client. It is deliberately a
+ * separate token type: an access token must never be usable as a socket
+ * credential, and this one must never be accepted by REST routes.
+ */
+export async function signSocketToken(sub: string): Promise<string> {
+  return new SignJWT({ sub, type: 'socket' })
+    .setProtectedHeader({ alg: 'HS256' })
+    .setSubject(sub)
+    .setIssuedAt()
+    .setExpirationTime('5m')
+    .sign(accessSecret());
+}
+
+export async function verifySocketToken(token: string): Promise<TokenPayload> {
+  const { payload } = await jwtVerify(token, accessSecret());
+  if (payload.type !== 'socket') {
     throw new Error('Invalid token type');
   }
   return payload as TokenPayload;

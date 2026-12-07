@@ -7,33 +7,37 @@ export type ReferralBadge =
   | 'Connector'
   | 'Social Butterfly'
   | 'Inner Circle'
-  | 'Mayla Ambassador';
+  | 'Mayla Ambassador'
+  | 'Founding Member';
 
 export type ReferralMilestone = {
   count: number;
   badge: ReferralBadge;
-  goldDays: number;
-  platinumDays: number;
   priorityBoostHours: number | null;
   permanentPriority: boolean;
 };
 
+/**
+ * Rewards are attention, not subscription days. The referrer is usually the
+ * scarce side of the market (women), for whom Gold/Platinum time is worth little
+ * — what they value is being seen, and seeing who already liked them.
+ */
 export const REFERRAL_MILESTONES: ReferralMilestone[] = [
-  { count: 1, badge: 'Connector', goldDays: 3, platinumDays: 0, priorityBoostHours: null, permanentPriority: false },
-  { count: 3, badge: 'Social Butterfly', goldDays: 7, platinumDays: 0, priorityBoostHours: 24, permanentPriority: false },
-  { count: 5, badge: 'Inner Circle', goldDays: 0, platinumDays: 14, priorityBoostHours: null, permanentPriority: true },
-  { count: 10, badge: 'Mayla Ambassador', goldDays: 0, platinumDays: 30, priorityBoostHours: null, permanentPriority: true },
+  { count: 1, badge: 'Connector', priorityBoostHours: 48, permanentPriority: false },
+  { count: 3, badge: 'Social Butterfly', priorityBoostHours: 7 * 24, permanentPriority: false },
+  { count: 5, badge: 'Inner Circle', priorityBoostHours: 30 * 24, permanentPriority: false },
+  { count: 10, badge: 'Mayla Ambassador', priorityBoostHours: null, permanentPriority: true },
 ];
 
 const REFERRAL_STREAK_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const REFERRAL_STREAK_COUNT = 3;
 const REFERRED_REWARD_GOLD_DAYS = 1;
 
-function parseBadges(value: unknown): ReferralBadge[] {
+export function parseBadges(value: unknown): ReferralBadge[] {
   if (!Array.isArray(value)) return [];
   return value.filter((b): b is ReferralBadge =>
     typeof b === 'string' &&
-    ['Connector', 'Social Butterfly', 'Inner Circle', 'Mayla Ambassador'].includes(b),
+    ['Connector', 'Social Butterfly', 'Inner Circle', 'Mayla Ambassador', 'Founding Member'].includes(b),
   );
 }
 
@@ -117,7 +121,12 @@ export async function resolveReferrerByCode(code: string) {
   if (!normalized) return null;
   return db.user.findUnique({
     where: { referralCode: normalized },
-    select: { id: true, name: true, profile: { select: { displayName: true } } },
+    select: {
+      id: true,
+      name: true,
+      shareNameInInvites: true,
+      profile: { select: { displayName: true } },
+    },
   });
 }
 
@@ -195,9 +204,6 @@ async function grantReferrerRewards(referrerId: string, completedCount: number) 
   const badges = parseBadges(user.referralBadges);
   const newBadges = badges.includes(milestone.badge) ? badges : [...badges, milestone.badge];
 
-  if (milestone.goldDays > 0) await extendSubscription(referrerId, 'GOLD', milestone.goldDays);
-  if (milestone.platinumDays > 0) await extendSubscription(referrerId, 'PLATINUM', milestone.platinumDays);
-
   let priorityBoostUntil = user.priorityBoostUntil;
   if (milestone.priorityBoostHours) {
     const boost = new Date(Date.now() + milestone.priorityBoostHours * 60 * 60 * 1000);
@@ -216,8 +222,10 @@ async function grantReferrerRewards(referrerId: string, completedCount: number) 
 
   await sendPushToUser(referrerId, {
     title: 'Referral milestone unlocked!',
-    body: `You earned "${milestone.badge}" — ${milestone.goldDays || milestone.platinumDays} days premium unlocked.`,
-    url: '/settings?tab=invite',
+    body: milestone.permanentPriority
+      ? `You earned "${milestone.badge}" — permanent priority placement in Discover.`
+      : `You earned "${milestone.badge}" — ${milestone.priorityBoostHours}h of priority placement in Discover.`,
+    url: '/settings#invite',
   });
 
   return milestone;
@@ -229,18 +237,37 @@ async function checkReferralStreak(referrerId: string) {
     where: { referrerId, status: 'COMPLETED', completedAt: { gte: since } },
   });
   if (recent === REFERRAL_STREAK_COUNT) {
-    await extendSubscription(referrerId, 'PLATINUM', 1);
+    const boost = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    const user = await db.user.findUnique({
+      where: { id: referrerId },
+      select: { priorityBoostUntil: true },
+    });
+    const priorityBoostUntil =
+      user?.priorityBoostUntil && user.priorityBoostUntil > boost
+        ? user.priorityBoostUntil
+        : boost;
+
+    await db.user.update({ where: { id: referrerId }, data: { priorityBoostUntil } });
     await sendPushToUser(referrerId, {
       title: 'Referral streak bonus!',
-      body: '3 friends joined in 7 days — enjoy 1 bonus Platinum day.',
-      url: '/settings?tab=invite',
+      body: '3 friends joined in 7 days — 7 bonus days of priority placement.',
+      url: '/settings#invite',
     });
   }
 }
 
 export async function completeReferralForUser(referredUserId: string) {
-  const referral = await db.referral.findUnique({ where: { referredId: referredUserId } });
+  const referral = await db.referral.findUnique({
+    where: { referredId: referredUserId },
+    include: { referred: { select: { verified: true } } },
+  });
   if (!referral || referral.status === 'COMPLETED') return null;
+
+  // The invite counts only once the invited person is verified: finishing the
+  // form is free to fake. Checked here rather than at each call site, so
+  // verification and admission can both trigger completion and neither can
+  // hand out rewards for an unverified profile.
+  if (!referral.referred.verified) return null;
 
   await db.referral.update({
     where: { id: referral.id },
@@ -263,7 +290,13 @@ export async function getReferralStats(userId: string) {
   const code = await ensureReferralCode(userId);
   const user = await db.user.findUnique({
     where: { id: userId },
-    select: { referralBadges: true, priorityBoostUntil: true, name: true, profile: { select: { displayName: true } } },
+    select: {
+      referralBadges: true,
+      priorityBoostUntil: true,
+      name: true,
+      shareNameInInvites: true,
+      profile: { select: { displayName: true } },
+    },
   });
 
   const [pending, completed] = await Promise.all([
@@ -278,10 +311,13 @@ export async function getReferralStats(userId: string) {
   return {
     code,
     inviteLink: buildInviteLink(code),
-    whatsAppText: buildWhatsAppShareText(code, displayName),
+    // The inviter's name is opt-in: by default a link dropped in a group chat
+    // does not reveal who sent it.
+    whatsAppText: buildWhatsAppShareText(code, user?.shareNameInInvites ? displayName : null),
     pending,
     completed,
     badges: parseBadges(user?.referralBadges),
+    shareNameInInvites: Boolean(user?.shareNameInInvites),
     currentMilestone: current,
     nextMilestone: next,
     progressToNext: next ? { current: completed, target: next.count } : null,

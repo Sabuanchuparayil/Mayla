@@ -22,29 +22,35 @@ export function useSocket() {
   const [connected, setConnected] = useState(false);
 
   useEffect(() => {
-    let active = true;
-    let instance: Socket | null = null;
+    // The token lives 5 minutes, so it is fetched on every handshake rather than
+    // once: a reconnect after a network blip or restart must not replay a stale one.
+    const instance = io(getSocketUrl(), {
+      path: '/socket.io',
+      auth: (cb) => {
+        fetch('/api/auth/socket-token', { credentials: 'include' })
+          .then((r) => r.json())
+          .then((body) => cb({ token: body.success ? body.data.token : '' }))
+          .catch(() => cb({ token: '' }));
+      },
+      transports: ['websocket', 'polling'],
+    });
 
-    fetch('/api/auth/socket-token', { credentials: 'include' })
-      .then((r) => r.json())
-      .then((body) => {
-        if (!active || !body.success) return;
-
-        instance = io(getSocketUrl(), {
-          path: '/socket.io',
-          auth: { token: body.data.token },
-          transports: ['websocket', 'polling'],
-        });
-
-        instance.on('connect', () => setConnected(true));
-        instance.on('disconnect', () => setConnected(false));
-        setSocket(instance);
-      })
-      .catch(() => setConnected(false));
+    // Exposed once connected, so consumers attach listeners to a live socket.
+    instance.on('connect', () => {
+      setSocket(instance);
+      setConnected(true);
+    });
+    instance.on('disconnect', () => setConnected(false));
+    // Socket.IO does not auto-retry a handshake the server rejected; a fresh
+    // token fetch on the next attempt is what recovers it.
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    instance.on('connect_error', () => {
+      if (!instance.active) retry = setTimeout(() => instance.connect(), 5000);
+    });
 
     return () => {
-      active = false;
-      instance?.disconnect();
+      clearTimeout(retry);
+      instance.disconnect();
       setSocket(null);
       setConnected(false);
     };

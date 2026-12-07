@@ -1,5 +1,6 @@
 export const dynamic = 'force-dynamic';
 
+import { randomInt } from 'crypto';
 import { handleApiError } from '@/lib/api/errors';
 import { apiSuccess } from '@/lib/api/response';
 import { parseBody } from '@/lib/api/validate';
@@ -12,10 +13,9 @@ import { hashPassword } from '@/lib/auth/password';
 const RESET_TTL = 15 * 60;
 
 function generateResetCode(): string {
-  if (process.env.NODE_ENV !== 'production' || process.env.OTP_HARDCODED === 'true') {
-    return '654321';
-  }
-  return String(Math.floor(100000 + Math.random() * 900000));
+  // Fixed only outside production; no env switch can make it predictable there.
+  if (process.env.NODE_ENV !== 'production') return '654321';
+  return String(randomInt(100000, 1000000));
 }
 
 export async function POST(request: Request) {

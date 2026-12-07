@@ -23,7 +23,7 @@ export function SettingsPanel() {
   const { t, locale: appLocale, setLocale: setAppLocale } = useLocale();
   const [tier, setTier] = useState('FREE');
   const [swipesUsed, setSwipesUsed] = useState(0);
-  const [swipeLimit, setSwipeLimit] = useState<number | null>(5);
+  const [swipeLimit, setSwipeLimit] = useState<number | null>(20);
   const [travelMode, setTravelMode] = useState(false);
   const [travelCity, setTravelCity] = useState('');
   const [message, setMessage] = useState('');

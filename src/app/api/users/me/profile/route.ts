@@ -8,11 +8,7 @@ import { profileUpdateSchema } from '@/lib/validators/profile';
 import { syncTravelLocation } from '@/lib/geo';
 import { computeProfileCompleteness, getCompletenessHints } from '@/lib/profile/completeness';
 import { getUserTier, tierFeatures } from '@/lib/subscription';
-import {
-  parseBlurredPhotoIndices,
-  resolveBlurredPhotoIndices,
-  sanitizeBlurredPhotoIndices,
-} from '@/lib/photo-privacy';
+import { resolveBlurredPhotoIndices, sanitizeBlurredPhotoIndices } from '@/lib/photo-privacy';
 import { db } from '@/lib/db';
 
 function parseJsonArray(value: unknown): string[] {

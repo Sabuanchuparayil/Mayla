@@ -4,10 +4,6 @@ import { createServer } from 'http';
 import next from 'next';
 import mongoose from 'mongoose';
 import { Server as SocketIOServer } from 'socket.io';
-import { registerSocketHandlers } from './src/socket/handlers';
-import { setSocketServer } from './src/lib/socket-io';
-import { disconnectDb } from './src/lib/db';
-import { redis } from './src/lib/redis';
 
 const dev = process.env.NODE_ENV !== 'production';
 const hostname = process.env.BIND_HOST ?? '0.0.0.0';
@@ -34,18 +30,37 @@ if (!dev) {
   if (!process.env.VAPID_PUBLIC_KEY || !process.env.VAPID_PRIVATE_KEY) {
     console.warn('[WARN] VAPID keys not set — push notifications will be disabled.');
   }
+  // Fail closed: these switches are for local development only. A production
+  // container that starts with them set is a misconfiguration, not a warning.
   if (process.env.MOCK_VERIFICATION === 'true') {
-    console.warn('[WARN] MOCK_VERIFICATION=true in production — selfie verification is bypassed!');
-  }
-  if (process.env.OTP_HARDCODED === 'true') {
-    console.warn('[WARN] OTP_HARDCODED=true in production — all OTP codes are predictable!');
+    console.error('[FATAL] MOCK_VERIFICATION=true is not allowed in production. Refusing to start.');
+    process.exit(1);
   }
 }
 
 const app = next({ dev, hostname, port });
 const handle = app.getRequestHandler();
 
-app.prepare().then(() => {
+async function start() {
+  // Next installs globalThis.AsyncLocalStorage while preparing, and anything
+  // that touches `next/server` before that makes Next cache a fake ALS whose
+  // every use throws "Invariant: AsyncLocalStorage accessed in runtime where it
+  // is not available". The shared libs no longer import `next/server` (see
+  // src/lib/api/response.ts), and the rest still loads after prepare().
+  await app.prepare();
+
+  const [
+    { registerSocketHandlers },
+    { setSocketServer },
+    { disconnectDb },
+    { redis },
+  ] = await Promise.all([
+    import('./src/socket/handlers'),
+    import('./src/lib/socket-io'),
+    import('./src/lib/db'),
+    import('./src/lib/redis'),
+  ]);
+
   const server = createServer((req, res) => {
     handle(req, res);
   });
@@ -90,4 +105,9 @@ app.prepare().then(() => {
 
   process.on('SIGTERM', () => shutdown('SIGTERM'));
   process.on('SIGINT', () => shutdown('SIGINT'));
+}
+
+start().catch((error) => {
+  console.error('[FATAL] Server failed to start:', error);
+  process.exit(1);
 });

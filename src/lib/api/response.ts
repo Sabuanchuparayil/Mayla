@@ -1,5 +1,3 @@
-import { NextResponse } from 'next/server';
-
 export type ApiSuccess<T> = {
   success: true;
   data: T;
@@ -15,9 +13,23 @@ export type ApiErrorBody = {
   };
 };
 
+/**
+ * Plain Response, not NextResponse.json: this module is imported by shared libs
+ * (referral, guards, the socket handlers) that also load in the custom server
+ * before Next has installed AsyncLocalStorage. Touching `next/server` there
+ * makes Next cache a fake ALS and every later request throws. A standard
+ * Response serialises identically and works in every runtime.
+ */
+function json(body: unknown, init?: ResponseInit): Response {
+  return new Response(JSON.stringify(body), {
+    ...init,
+    headers: { 'content-type': 'application/json', ...init?.headers },
+  });
+}
+
 export function apiSuccess<T>(data: T, init?: ResponseInit, meta?: Record<string, unknown>) {
   const body: ApiSuccess<T> = { success: true, data, ...(meta ? { meta } : {}) };
-  return NextResponse.json(body, init);
+  return json(body, init);
 }
 
 export function apiError(
@@ -30,7 +42,7 @@ export function apiError(
     success: false,
     error: { code, message, ...(details !== undefined ? { details } : {}) },
   };
-  return NextResponse.json(body, { status });
+  return json(body, { status });
 }
 
 export type SafeUser = {

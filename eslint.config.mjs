@@ -15,6 +15,39 @@ const eslintConfig = defineConfig([
       'prefer-const': 'error',
     },
   },
+  {
+    // Importing next/server outside the routing layer breaks the custom server:
+    // it loads before Next prepares, so Next caches a fake AsyncLocalStorage
+    // and every request throws an invariant. Shared libs return a plain
+    // Response instead (see src/lib/api/response.ts). `next/headers` is left
+    // alone: it is only legal where a request context exists anyway.
+    files: ['**/*.{ts,tsx,js,jsx,mjs}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: 'next/server',
+              message:
+                'Only route handlers and middleware may import next/server. Shared libs must return a plain Response (see src/lib/api/response.ts).',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    // The routing layer is where next/server belongs.
+    files: [
+      'src/app/**/route.ts',
+      'src/app/**/route.tsx',
+      'src/app/**/*.tsx',
+      'src/app/**/*.ts',
+      'src/middleware.ts',
+    ],
+    rules: { 'no-restricted-imports': 'off' },
+  },
 ]);
 
 export default eslintConfig;

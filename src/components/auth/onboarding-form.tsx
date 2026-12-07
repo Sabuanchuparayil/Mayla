@@ -1,9 +1,12 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
+import { WaitlistCard } from '@/components/auth/waitlist-card';
+import type { WaitlistStatus } from '@/lib/city-gate';
+import type { OnboardingDefaults } from '@/lib/profile/onboarding-defaults';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ChipSelect, SingleSelectChips } from '@/components/ui/chip-select';
@@ -57,46 +60,47 @@ type FormData = {
   squadCode: string;
 };
 
-export function OnboardingForm({ defaultName }: { defaultName?: string | null }) {
+/**
+ * The invite code is read once, when the form state is created. Doing it in the
+ * initializer avoids an effect that writes state on mount (a cascading render)
+ * while still pre-filling the field for people arriving from an invite link.
+ */
+function initialForm(defaults?: OnboardingDefaults): FormData {
+  const stored = readStoredInviteCode();
+  const isSquad = Boolean(readStoredSquadInvite());
+
+  return {
+    name: defaults?.name ?? '',
+    birthDate: defaults?.birthDate ?? '',
+    gender: defaults?.gender ?? '',
+    nationality: defaults?.nationality ?? '',
+    languages: defaults?.languages ?? [],
+    education: defaults?.education ?? '',
+    jobTitle: defaults?.jobTitle ?? '',
+    industry: defaults?.industry ?? '',
+    relationshipGoal: defaults?.relationshipGoal ?? '',
+    lifestyle: defaults?.lifestyle ?? [],
+    interests: defaults?.interests ?? [],
+    smoking: defaults?.smoking ?? '',
+    drinking: defaults?.drinking ?? '',
+    exercise: defaults?.exercise ?? '',
+    height: defaults?.height ?? '',
+    photos: defaults?.photos ?? [],
+    personalityPrompts: defaults?.personalityPrompts ?? [],
+    city: defaults?.city ?? '',
+    referralCode: stored && !isSquad ? stored : '',
+    squadCode: stored && isSquad ? stored : '',
+  };
+}
+
+export function OnboardingForm({ defaults }: { defaults?: OnboardingDefaults }) {
   const router = useRouter();
   const [step, setStep] = useState(0);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const [form, setForm] = useState<FormData>({
-    name: defaultName ?? '',
-    birthDate: '',
-    gender: '',
-    nationality: '',
-    languages: [],
-    education: '',
-    jobTitle: '',
-    industry: '',
-    relationshipGoal: '',
-    lifestyle: [],
-    interests: [],
-    smoking: '',
-    drinking: '',
-    exercise: '',
-    height: '',
-    photos: [],
-    personalityPrompts: [],
-    city: '',
-    referralCode: '',
-    squadCode: '',
-  });
-
-  useEffect(() => {
-    const stored = readStoredInviteCode();
-    const isSquad = readStoredSquadInvite();
-    if (stored) {
-      setForm((prev) => ({
-        ...prev,
-        referralCode: isSquad ? prev.referralCode : stored,
-        squadCode: isSquad ? stored : prev.squadCode,
-      }));
-    }
-  }, []);
+  const [form, setForm] = useState<FormData>(() => initialForm(defaults));
+  const [waitlist, setWaitlist] = useState<WaitlistStatus | null>(null);
 
   function update<K extends keyof FormData>(key: K, value: FormData[K]) {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -126,7 +130,7 @@ export function OnboardingForm({ defaultName }: { defaultName?: string | null })
 
     const birthDateIso = new Date(form.birthDate).toISOString();
 
-    const result = await apiFetch<{ user: unknown }>('/api/users/me', {
+    const result = await apiFetch<{ user: unknown; waitlist?: WaitlistStatus }>('/api/users/me', {
       method: 'PUT',
       body: JSON.stringify({
         name: form.name,
@@ -160,9 +164,18 @@ export function OnboardingForm({ defaultName }: { defaultName?: string | null })
       return;
     }
 
+    if (result.data.waitlist) {
+      setWaitlist(result.data.waitlist);
+      return;
+    }
+
     clearStoredInviteCode();
     router.push('/dashboard');
     router.refresh();
+  }
+
+  if (waitlist) {
+    return <WaitlistCard {...waitlist} />;
   }
 
   const continueLabels = [

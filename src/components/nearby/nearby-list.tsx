@@ -1,9 +1,11 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { apiFetch } from '@/lib/api/client';
+
+const subscribeToBrowser = () => () => {};
 
 type NearbyProfile = {
   userId: string;
@@ -18,12 +20,17 @@ export function NearbyList() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
 
+  // Browser capability is external state: useSyncExternalStore assumes support on
+  // the server (so SSR renders the loading state) and reads the real value on the
+  // client after hydration, without a post-mount state write.
+  const supported = useSyncExternalStore(
+    subscribeToBrowser,
+    () => 'geolocation' in navigator,
+    () => true,
+  );
+
   useEffect(() => {
-    if (!navigator.geolocation) {
-      setError('Geolocation is not supported by your browser');
-      setLoading(false);
-      return;
-    }
+    if (!supported) return;
 
     navigator.geolocation.getCurrentPosition(async (pos) => {
       const result = await apiFetch<{ profiles: NearbyProfile[] }>(
@@ -39,7 +46,18 @@ export function NearbyList() {
       setLoading(false);
       setError('Location permission denied. Enable it to discover people nearby.');
     });
-  }, []);
+  }, [supported]);
+
+  if (!supported) {
+    return (
+      <Card className="py-12 text-center">
+        <p className="mx-auto max-w-xs text-sm text-muted-foreground">
+          Your browser does not support location sharing, so we can&apos;t show people
+          nearby. Try Safari or Chrome.
+        </p>
+      </Card>
+    );
+  }
 
   if (loading) {
     return (

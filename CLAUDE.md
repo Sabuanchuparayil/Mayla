@@ -4,14 +4,12 @@
 
 Mayla is a verified social discovery (dating) PWA targeting the Middle East market. Every user is selfie-verified, every photo is face-matched, and the app runs entirely as a Progressive Web App — no app store dependency.
 
-## Live Deployment
+## Deployment
 
-- **URL:** https://validation-vault-maintains-calcium.trycloudflare.com
-- **Server:** Hetzner CPX32 (4 vCPU, 8GB RAM, 160GB SSD), Helsinki
-- **Server IP:** 204.168.235.151
-- **OS:** Ubuntu 26.04 LTS
-- **Container Runtime:** Docker (managed via Coolify v4.1.0)
-- **Reverse Proxy:** Cloudflare Tunnel (cloudflared as systemd service)
+- **Hosting:** Docker behind a reverse proxy (managed via Coolify)
+- **TLS:** terminated at the proxy; the tunnel URL and server addresses are kept out of this file
+
+See the private deployment notes for hostnames, IPs and credentials.
 
 ## Tech Stack
 
@@ -26,10 +24,10 @@ Mayla is a verified social discovery (dating) PWA targeting the Middle East mark
 
 ### Backend
 
-- **Runtime:** Node.js 20 (Alpine) via Docker
+- **Runtime:** Node.js 22 (Alpine) via Docker
 - **API:** Next.js API Routes (all routes use `export const dynamic = 'force-dynamic'`)
 - **Authentication:** JWT (`jose`) — access tokens (15 min) + refresh tokens (30 days)
-- **OTP:** Redis-backed, 6-digit, 5-minute TTL (hardcoded to `123456` for testing)
+- **OTP:** Redis-backed, 6-digit, 5-minute TTL (fixed `123456` in development only)
 - **Validation:** Zod
 - **File Upload:** AWS S3 (Bahrain region `me-south-1`)
 - **Face Verification:** AWS Rekognition (`MOCK_VERIFICATION=true` in dev)
@@ -96,9 +94,18 @@ mayla/
 - Multi-stage Docker: deps → builder → runner
 - Dummy env vars during build (no DB connections at build time)
 - `npx prisma generate` during build
-- `CMD ["npx", "tsx", "server.ts"]`
+- `CMD ["sh", "-c", "npx prisma migrate deploy && exec npx tsx server.ts"]` — migrations run at container start
+- `GET /api/health` probes Postgres, Redis and MongoDB for the platform healthcheck
 - All API routes: `export const dynamic = 'force-dynamic'`
 - Docker network: `coolify` — app joins this network for internal DB hostnames
+
+## Phase 1 liquidity switches
+
+Both are inert unless set, so a deploy without them behaves exactly as before.
+
+- `CITY_GATE_MIN_WOMEN` — verified women a city must hold before a man may finish onboarding there. Below the threshold the profile is saved and the man is waitlisted (`waitlist_entries`); unset or `0` disables the gate. When enabled, a male profile must supply a city and the legacy single-name onboarding payload is refused.
+- `CITY_GATE_MEN_PER_WOMAN` — optional cap on admitted men per verified woman in a city (needs the gate on). The waitlist sweep admits oldest-first up to the open seats instead of the whole queue; unset or `0` means no cap beyond the threshold.
+- `FOUNDING_MEMBER_LIMIT` — size of the Founding Member cohort (default 1000). Each member gets the badge and permanent priority placement.
 
 ## Critical Rules
 
@@ -107,6 +114,6 @@ mayla/
 3. **All API routes** must include `export const dynamic = 'force-dynamic'` as the first line.
 4. **Cookies:** `secure: false` during HTTP testing; `secure: true` in production HTTPS.
 5. **Server uses `tsx`** — no separate tsc step for `server.ts`.
-6. **OTP hardcoded to `123456`** for testing — remove before production.
+6. **No predictable OTP in production** — the fixed `123456` code is returned only when `NODE_ENV !== 'production'`; there is no override switch.
 
 See also `@AGENTS.md` for Next.js version-specific notes.

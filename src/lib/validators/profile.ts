@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MAX_PROFILE_LANGUAGES } from '@/lib/constants/languages';
 
 const relationshipGoalEnum = z.enum([
   'MARRIAGE',
@@ -21,7 +22,7 @@ export const profileUpdateSchema = z.object({
   birthDate: z.string().datetime().nullable().optional(),
   gender: z.string().max(30).nullable().optional(),
   nationality: z.string().max(10).nullable().optional(),
-  languages: z.array(z.string().max(50)).max(10).optional(),
+  languages: z.array(z.string().max(50)).max(MAX_PROFILE_LANGUAGES).optional(),
   education: z.string().max(100).nullable().optional(),
   jobTitle: z.string().max(100).nullable().optional(),
   industry: z.string().max(100).nullable().optional(),
@@ -49,7 +50,7 @@ export const profileUpdateSchema = z.object({
   lifestyleExpectations: z.string().max(50).nullable().optional(),
   photoBlurUntilMatch: z.boolean().optional(),
   blurredPhotoIndices: z.array(z.number().int().min(0).max(5)).max(6).optional(),
-  locale: z.enum(['en', 'tl', 'ru', 'es', 'ar']).optional(),
+  locale: z.enum(['en']).optional(),
 });
 
 export const onboardingProfileSchema = z.object({
@@ -58,7 +59,7 @@ export const onboardingProfileSchema = z.object({
   birthDate: z.string().datetime(),
   gender: z.string().min(1).max(30),
   nationality: z.string().min(1).max(10),
-  languages: z.array(z.string().max(50)).min(1).max(10),
+  languages: z.array(z.string().max(50)).min(1).max(MAX_PROFILE_LANGUAGES),
   education: z.string().max(100).optional(),
   jobTitle: z.string().max(100).optional(),
   industry: z.string().max(100).optional(),
@@ -82,7 +83,7 @@ export const preferencesUpdateSchema = z.object({
   ageMin: z.number().int().min(18).max(99).nullable().optional(),
   ageMax: z.number().int().min(18).max(99).nullable().optional(),
   nationalities: z.array(z.string().max(10)).max(20).optional(),
-  languages: z.array(z.string().max(50)).max(10).optional(),
+  languages: z.array(z.string().max(50)).max(MAX_PROFILE_LANGUAGES).optional(),
   maxDistanceKm: z.number().int().min(5).max(500).optional(),
   relationshipGoals: z.array(relationshipGoalEnum).max(7).optional(),
   dealbreakers: z.record(z.string(), z.string()).optional(),
@@ -155,9 +156,13 @@ export const pushSubscribeSchema = z.object({
   keys: z.object({ p256dh: z.string(), auth: z.string() }),
 });
 
+// Translation targets the language a person reads, which is independent of the
+// (English-only) UI and broader than the four locales the app once shipped.
 export const translateSchema = z.object({
   text: z.string().min(1).max(2000),
-  targetLang: z.enum(['en', 'tl', 'ru', 'es', 'ar']),
+  targetLang: z.enum([
+    'en', 'ar', 'hi', 'ur', 'fil', 'ml', 'fa', 'tr', 'bn', 'ru', 'fr', 'es', 'de', 'zh', 'other',
+  ]),
 });
 
 export const privacySettingsSchema = z.object({

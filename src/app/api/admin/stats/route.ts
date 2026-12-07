@@ -9,7 +9,6 @@ export async function GET(request: Request) {
   try {
     await requireAdmin(request);
 
-    const now = new Date();
     const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
     const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
 

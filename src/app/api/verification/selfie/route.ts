@@ -5,6 +5,8 @@ import { apiSuccess } from '@/lib/api/response';
 import { requireCurrentUser } from '@/lib/auth/guard';
 import { db } from '@/lib/db';
 import { verifySelfie } from '@/lib/verification';
+import { completeReferralForUser } from '@/lib/referral';
+import { admitWaitlistedMenInUserCity } from '@/lib/admission';
 
 export async function POST(request: Request) {
   try {
@@ -26,6 +28,18 @@ export async function POST(request: Request) {
         where: { id: user.id },
         data: { verified: true },
       });
+
+      // An invite only counts once the invited person is verified — not when they
+      // finish typing their profile, which is free to fake.
+      try {
+        await completeReferralForUser(user.id);
+      } catch {
+        // Rewards are best-effort; a verification that already passed must stand.
+      }
+
+      // A newly verified woman can complete her city's balance, which lets the
+      // men waiting there in without them resubmitting.
+      await admitWaitlistedMenInUserCity(user.id);
     }
 
     return apiSuccess({ ...result });

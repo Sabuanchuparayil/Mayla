@@ -7,6 +7,7 @@ import { getUserPreferences } from '@/lib/preferences';
 import {
   computeCompatibility,
   ageFromBirthDate,
+  type CompatibilityBreakdown,
   type CompatibilityProfile,
 } from '@/lib/compatibility';
 import { getCachedCompatibility } from '@/lib/compatibility-cache';
@@ -47,7 +48,7 @@ export type DiscoverProfile = {
   gentlemanStars: number;
   dreamDates: string[];
   blurredPhotoIndices: number[];
-  scoreBreakdown?: import('@/lib/compatibility').CompatibilityBreakdown;
+  scoreBreakdown?: CompatibilityBreakdown;
 };
 
 function parseJsonArray(value: unknown): string[] {
@@ -111,11 +112,9 @@ function passesPreferenceFilters(
     if (!prefs.nationalities.includes(profile.nationality)) return false;
   }
 
-  if (prefs.languages.length > 0) {
-    const langs = parseJsonArray(profile.languages);
-    const shared = langs.some((l) => prefs.languages.includes(l));
-    if (!shared) return false;
-  }
+  // Language is a ranking signal, never a filter: a shared language should lift a
+  // profile in the feed, but two people who speak different languages can still
+  // be a good match (they can learn, or meet in the app's English UI).
 
   if (prefs.relationshipGoals.length > 0 && profile.relationshipGoal) {
     if (!prefs.relationshipGoals.includes(profile.relationshipGoal as never)) return false;
@@ -180,7 +179,7 @@ export async function getDiscoverFeed(
   const baseWhere = {
     NOT: { userId: { in: [...exclude] } },
     profilePaused: false,
-    user: { onboardingCompleted: true, verified: true },
+    user: { onboardingCompleted: true, verified: true, suspendedAt: null },
   };
 
   let profiles;
@@ -421,7 +420,7 @@ export async function recordSwipe(
   matchId?: string;
   compatibilityScore?: number;
   matchReasons?: string[];
-  scoreBreakdown?: import('@/lib/compatibility').CompatibilityBreakdown;
+  scoreBreakdown?: CompatibilityBreakdown;
 }> {
   if (fromUserId === toUserId) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'Cannot swipe on yourself', 422);

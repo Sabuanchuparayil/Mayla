@@ -16,13 +16,16 @@ type PageProps = {
 async function resolveInvite(code: string) {
   const referrer = await resolveReferrerByCode(code);
   if (referrer) {
-    const name = referrer.profile?.displayName ?? referrer.name ?? 'A friend';
+    const name = referrer.profile?.displayName ?? referrer.name ?? null;
+    // Names are opt-in. A dating-app link shared in a group chat should not tell
+    // everyone in that group who sent it.
+    const firstName = referrer.shareNameInInvites && name ? name.split(' ')[0] : null;
     return {
       type: 'referral' as const,
       code: code.toUpperCase(),
-      title: `${name.split(' ')[0]} invited you to Mayla`,
+      title: firstName ? `${firstName} invited you to Mayla` : "You're invited to Mayla",
       subtitle: 'Verified social discovery for expats and travelers in the Middle East.',
-      referrerName: name.split(' ')[0],
+      referrerName: firstName,
     };
   }
 
@@ -102,7 +105,8 @@ export default async function JoinPage({ params, searchParams }: PageProps) {
 
             {invite.type === 'referral' ? (
               <p className="rounded-xl bg-primary/5 px-4 py-3 text-sm text-primary">
-                {invite.referrerName} thinks you&apos;d love Mayla — your first day of Gold is on us when you complete your profile.
+                {invite.referrerName ?? 'A friend'} thinks you&apos;d love Mayla — your first
+                day of Gold is on us once you&apos;re verified.
               </p>
             ) : null}
 

@@ -74,23 +74,7 @@ export const LIFESTYLE_TAGS = [
   'Coffee Addict',
 ];
 
-export const LANGUAGES = [
-  'Arabic',
-  'English',
-  'Hindi',
-  'Urdu',
-  'Filipino',
-  'French',
-  'Farsi',
-  'Malayalam',
-  'Turkish',
-  'Bengali',
-  'Russian',
-  'Spanish',
-  'German',
-  'Chinese',
-  'Other',
-];
+export { LANGUAGE_LABELS as LANGUAGES, MAX_PROFILE_LANGUAGES } from './languages';
 
 export const NATIONALITIES = [
   { code: 'AE', label: 'Emirati' },
@@ -146,13 +130,8 @@ export const OPEN_TO_CULTURES_OPTIONS = ['Yes', 'Neutral', 'Prefer same culture'
 export const RELOCATE_OPTIONS = ['Open', 'Maybe', 'Not open'];
 export const LIFESTYLE_EXPECTATIONS_OPTIONS = ['Independent', 'Balanced', 'Shared'];
 
-export const SUPPORTED_LOCALES = [
-  { code: 'en', label: 'English' },
-  { code: 'tl', label: 'Filipino' },
-  { code: 'ru', label: 'Russian' },
-  { code: 'es', label: 'Spanish' },
-  { code: 'ar', label: 'Arabic' },
-] as const;
+/** UI locales. English only at launch — see `src/lib/i18n/messages.ts`. */
+export const SUPPORTED_LOCALES = [{ code: 'en', label: 'English' }] as const;
 
 export const PERSONALITY_PROMPTS = [
   'My ideal Friday looks like...',

@@ -6,6 +6,7 @@ import { Card } from '@/components/ui/card';
 import { ChipSelect } from '@/components/ui/chip-select';
 import { DiscoverCardSkeleton } from '@/components/ui/skeleton';
 import { apiFetch } from '@/lib/api/client';
+import type { CompatibilityBreakdown } from '@/lib/compatibility';
 import { RELATIONSHIP_GOALS } from '@/lib/constants/profile-options';
 import { MatchCelebration } from '@/components/discover/match-celebration';
 import { BlockReportModal } from '@/components/safety/block-report-modal';
@@ -39,7 +40,7 @@ type Profile = {
   gentlemanStars: number;
   dreamDates: string[];
   blurredPhotoIndices: number[];
-  scoreBreakdown?: import('@/lib/compatibility').CompatibilityBreakdown;
+  scoreBreakdown?: CompatibilityBreakdown;
 };
 
 type MatchResult = {
@@ -47,7 +48,7 @@ type MatchResult = {
   matchId?: string;
   compatibilityScore?: number;
   matchReasons?: string[];
-  scoreBreakdown?: import('@/lib/compatibility').CompatibilityBreakdown;
+  scoreBreakdown?: CompatibilityBreakdown;
 };
 
 type GiftCatalogItem = {
@@ -94,11 +95,12 @@ export function DiscoverFeed() {
   const [undoTarget, setUndoTarget] = useState<{ profile: Profile; expiresAt: number } | null>(null);
   const swipingRef = useRef(false);
 
-  const loadFeed = useCallback(async (coords?: { lat: number; lng: number }) => {
-    setLoading(true);
-    setError('');
+  // The request and the state it produces are separate: `fetchFeed` is pure, and
+  // `applyFeedResult` is only ever invoked from a settled promise (a then-callback
+  // or an event handler), never synchronously while an effect is running.
+  const fetchFeed = useCallback((coords?: { lat: number; lng: number }) => {
     const qs = coords ? `?latitude=${coords.lat}&longitude=${coords.lng}` : '';
-    const result = await apiFetch<{
+    return apiFetch<{
       profiles: Profile[];
       swipeLimit: number | null;
       swipesUsedToday: number;
@@ -106,23 +108,29 @@ export function DiscoverFeed() {
       canSendDateRequests: boolean;
       canSendGifts: boolean;
     }>(`/api/discover${qs}`);
-    setLoading(false);
-    if (!result.success) {
-      setError(result.error.message);
-      return;
-    }
-    setProfiles(result.data.profiles);
-    setSwipeLimit(result.data.swipeLimit);
-    setSwipesUsed(result.data.swipesUsedToday);
-    setCanSeeAvailability(result.data.canSeeAvailability);
-    setCanSendDateRequests(result.data.canSendDateRequests);
-    setCanSendGifts(result.data.canSendGifts);
-    setIndex(0);
-    setMatchResult(null);
-    setDateRequestSent(false);
-    setGiftSent(false);
-    setUndoTarget(null);
   }, []);
+
+  const applyFeedResult = useCallback(
+    (result: Awaited<ReturnType<typeof fetchFeed>>) => {
+      setLoading(false);
+      if (!result.success) {
+        setError(result.error.message);
+        return;
+      }
+      setProfiles(result.data.profiles);
+      setSwipeLimit(result.data.swipeLimit);
+      setSwipesUsed(result.data.swipesUsedToday);
+      setCanSeeAvailability(result.data.canSeeAvailability);
+      setCanSendDateRequests(result.data.canSendDateRequests);
+      setCanSendGifts(result.data.canSendGifts);
+      setIndex(0);
+      setMatchResult(null);
+      setDateRequestSent(false);
+      setGiftSent(false);
+      setUndoTarget(null);
+    },
+    [],
+  );
 
   useEffect(() => {
     apiFetch<{ canFilterGoals: boolean; maxGoalFilters: number; preferences: { relationshipGoals: string[] } }>(
@@ -141,13 +149,19 @@ export function DiscoverFeed() {
 
     if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
-        (pos) => loadFeed({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-        () => loadFeed(),
+        (pos) => {
+          void fetchFeed({ lat: pos.coords.latitude, lng: pos.coords.longitude }).then(
+            applyFeedResult,
+          );
+        },
+        () => {
+          void fetchFeed().then(applyFeedResult);
+        },
       );
     } else {
-      loadFeed();
+      void fetchFeed().then(applyFeedResult);
     }
-  }, [loadFeed]);
+  }, [fetchFeed, applyFeedResult]);
 
   async function saveGoalFilters(goals: string[]) {
     if (!canFilterGoals) {
@@ -161,8 +175,8 @@ export function DiscoverFeed() {
     if (result.success) {
       setGoalFilters(goals);
       setShowFilters(false);
-      loadFeed();
-    } else if (!result.success) {
+      void fetchFeed().then(applyFeedResult);
+    } else {
       setError(result.error.message);
     }
   }
@@ -224,12 +238,13 @@ export function DiscoverFeed() {
 
   useEffect(() => {
     if (!undoTarget) return;
-    const remaining = undoTarget.expiresAt - Date.now();
-    if (remaining <= 0) {
-      setUndoTarget(null);
-      return;
-    }
-    const timer = setTimeout(() => setUndoTarget(null), remaining);
+    // The timer is the only thing that clears an expired undo: the effect writes
+    // no state synchronously, and a target that expired before mount is cleared
+    // on the next tick instead of during the effect body.
+    const timer = setTimeout(
+      () => setUndoTarget(null),
+      Math.max(0, undoTarget.expiresAt - Date.now()),
+    );
     return () => clearTimeout(timer);
   }, [undoTarget]);
 
@@ -242,6 +257,8 @@ export function DiscoverFeed() {
     if (result.success) {
       setIndex((i) => Math.max(0, i - 1));
       setSwipesUsed((n) => Math.max(0, n - 1));
+      setDateRequestSent(false);
+      setGiftSent(false);
       setUndoTarget(null);
       setMatchResult(null);
       setMatchedProfile(null);
@@ -250,11 +267,6 @@ export function DiscoverFeed() {
       setUndoTarget(null);
     }
   }
-
-  useEffect(() => {
-    setDateRequestSent(false);
-    setGiftSent(false);
-  }, [current?.userId]);
 
   async function swipe(action: 'LIKE' | 'PASS') {
     if (!current || swipingRef.current) return;
@@ -284,6 +296,10 @@ export function DiscoverFeed() {
       }
       setSwipesUsed((n) => n + 1);
       setIndex((i) => i + 1);
+      // A new card starts with a clean slate; this used to happen in an effect
+      // watching the current profile, which caused a second render per swipe.
+      setDateRequestSent(false);
+      setGiftSent(false);
     }, 300);
   }
 
@@ -388,7 +404,15 @@ export function DiscoverFeed() {
             <Button variant="outline" onClick={() => setShowFilters(true)}>
               Adjust filters
             </Button>
-            <Button onClick={() => loadFeed()}>Refresh</Button>
+            <Button
+              onClick={() => {
+                setLoading(true);
+                setError('');
+                void fetchFeed().then(applyFeedResult);
+              }}
+            >
+              Refresh
+            </Button>
           </div>
         </Card>
       ) : (

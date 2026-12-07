@@ -36,7 +36,7 @@ export function LookingForYouPanel() {
     });
     if (result.success) {
       setEntries((prev) => prev.filter((e) => e.userId !== userId));
-      window.location.href = '/chat';
+      window.location.assign('/chat');
     }
   }
 

@@ -1,6 +1,6 @@
 export const dynamic = 'force-dynamic';
 
-import { handleApiError, AppError, ErrorCodes } from '@/lib/api/errors';
+import { handleApiError } from '@/lib/api/errors';
 import { apiSuccess } from '@/lib/api/response';
 import { requireCurrentUser } from '@/lib/auth/guard';
 import { getDiscoverFeed } from '@/lib/discover';

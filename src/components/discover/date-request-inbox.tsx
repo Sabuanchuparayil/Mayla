@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { apiFetch } from '@/lib/api/client';
@@ -23,23 +23,34 @@ type DateRequestItem = {
   };
 };
 
+function fetchIncoming() {
+  return apiFetch<{ incoming: DateRequestItem[] }>('/api/date-requests');
+}
+
 export function DateRequestInbox() {
   const [incoming, setIncoming] = useState<DateRequestItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [acting, setActing] = useState<string | null>(null);
 
-  async function load() {
-    setLoading(true);
-    const result = await apiFetch<{ incoming: DateRequestItem[] }>('/api/date-requests');
+  // One place decides what a response means, shared by the mount request and the
+  // accept/decline refresh.
+  const applyIncoming = useCallback((result: Awaited<ReturnType<typeof fetchIncoming>>) => {
     setLoading(false);
     if (result.success) {
       setIncoming(result.data.incoming.filter((r) => r.status === 'PENDING'));
     }
-  }
+  }, []);
 
   useEffect(() => {
-    void load();
-  }, []);
+    // The request starts here; state is written only once the promise settles.
+    let cancelled = false;
+    fetchIncoming().then((result) => {
+      if (!cancelled) applyIncoming(result);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [applyIncoming]);
 
   async function respond(id: string, action: 'ACCEPT' | 'DECLINE') {
     setActing(id);
@@ -49,7 +60,8 @@ export function DateRequestInbox() {
     });
     setActing(null);
     if (result.success) {
-      await load();
+      setLoading(true);
+      applyIncoming(await fetchIncoming());
     }
   }
 

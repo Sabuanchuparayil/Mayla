@@ -17,16 +17,39 @@ const STRIPE_PRICES: Record<'GOLD' | 'PLATINUM', string | undefined> = {
 };
 
 const SWIPE_LIMITS: Record<Tier, number | null> = {
-  FREE: 5,
+  // 5/day never becomes a habit, so nothing ever converts. 20 does both.
+  FREE: 20,
   GOLD: null,
   PLATINUM: null,
 };
 
+// A failed payment must not lock someone out of a conversation mid-sentence.
+// Stripe's dunning retries for days; keep the paid tier for a short window
+// after the billing period ends, then fall back to Free.
+const PAST_DUE_GRACE_DAYS = 3;
+
+// Anchored to the billing period end Stripe set, not to when the failure
+// arrived: every dunning retry must not restart the clock. A subscription with
+// no period end gets one stamped when it first goes past due (see
+// markPastDue), so the grace always has something to count from.
+function pastDueGraceEndsAt(expiresAt: Date): Date {
+  return new Date(expiresAt.getTime() + PAST_DUE_GRACE_DAYS * 24 * 60 * 60 * 1000);
+}
+
 export async function getUserTier(userId: string): Promise<Tier> {
   const sub = await db.subscription.findUnique({ where: { userId } });
-  if (!sub || sub.status !== 'ACTIVE') return 'FREE';
-  if (sub.expiresAt && sub.expiresAt < new Date()) return 'FREE';
-  return sub.tier;
+  if (!sub) return 'FREE';
+
+  if (sub.status === 'ACTIVE') {
+    if (sub.expiresAt && sub.expiresAt < new Date()) return 'FREE';
+    return sub.tier;
+  }
+
+  if (sub.status === 'PAST_DUE' && sub.expiresAt && Date.now() < pastDueGraceEndsAt(sub.expiresAt).getTime()) {
+    return sub.tier;
+  }
+
+  return 'FREE';
 }
 
 export async function ensureSubscription(userId: string) {
@@ -113,9 +136,11 @@ export async function activateSubscriptionFromStripe(
   tier: 'GOLD' | 'PLATINUM',
   stripeCustomerId?: string | null,
   stripeSubscriptionId?: string | null,
+  currentPeriodEnd?: Date | null,
 ) {
-  const expiresAt = new Date();
-  expiresAt.setDate(expiresAt.getDate() + 30);
+  // Stripe owns the billing period; the +30 fallback only covers a webhook that
+  // could not read it.
+  const expiresAt = currentPeriodEnd ?? new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
 
   return db.subscription.upsert({
     where: { userId },
@@ -153,6 +178,44 @@ export async function cancelSubscription(userId: string): Promise<{ mock: boolea
   await stripe.subscriptions.cancel(sub.stripeSubscriptionId);
   await mockCancel(userId);
   return { mock: false };
+}
+
+async function markPastDue(where: { userId: string } | { stripeCustomerId: string }) {
+  await db.subscription.updateMany({ where, data: { status: 'PAST_DUE' } });
+  // Only a missing period end is filled in; a real one must keep anchoring the
+  // grace so repeated dunning failures do not restart it.
+  await db.subscription.updateMany({
+    where: { ...where, status: 'PAST_DUE', expiresAt: null },
+    data: { expiresAt: new Date() },
+  });
+}
+
+export async function markSubscriptionPastDue(userId: string) {
+  await markPastDue({ userId });
+}
+
+export async function markSubscriptionPastDueByCustomer(stripeCustomerId: string) {
+  await markPastDue({ stripeCustomerId });
+}
+
+/**
+ * Stripe does not deliver events in order. Records `at` as the newest event
+ * applied to this subscription and returns false when a newer one already was,
+ * so a delayed `updated(active)` cannot undo a `deleted`. A subscription that
+ * does not exist yet has nothing to be stale against.
+ */
+export async function claimSubscriptionEvent(
+  where: { userId: string } | { stripeSubscriptionId: string },
+  at: Date,
+): Promise<boolean> {
+  const row = await db.subscription.findFirst({ where, select: { id: true } });
+  if (!row) return true;
+
+  const { count } = await db.subscription.updateMany({
+    where: { id: row.id, OR: [{ lastStripeEventAt: null }, { lastStripeEventAt: { lte: at } }] },
+    data: { lastStripeEventAt: at },
+  });
+  return count > 0;
 }
 
 export function tierFeatures(tier: Tier) {

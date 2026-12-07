@@ -47,7 +47,7 @@ export function LikesYouInbox() {
     });
     if (result.success) {
       setLikes((prev) => prev.filter((l) => l.userId !== userId));
-      window.location.href = '/chat';
+      window.location.assign('/chat');
     }
   }
 
