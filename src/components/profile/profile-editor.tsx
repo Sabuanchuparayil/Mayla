@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { LanguagePicker } from '@/components/ui/language-picker';
+import { canonicalLanguages } from '@/lib/constants/languages';
 import { Label } from '@/components/ui/label';
 import { ChipSelect, SingleSelectChips } from '@/components/ui/chip-select';
 import { PromptPicker, type PersonalityPrompt } from '@/components/ui/prompt-picker';
@@ -18,7 +20,6 @@ import {
   RELATIONSHIP_GOALS,
   GENDERS,
   NATIONALITIES,
-  LANGUAGES,
   EDUCATION_LEVELS,
   INDUSTRIES,
   LIFESTYLE_TAGS,
@@ -130,7 +131,7 @@ export function ProfileEditor() {
             : '',
           gender: (p.gender as string) ?? '',
           nationality: (p.nationality as string) ?? '',
-          languages: (p.languages as string[]) ?? [],
+          languages: canonicalLanguages((p.languages as string[]) ?? []),
           education: (p.education as string) ?? '',
           jobTitle: (p.jobTitle as string) ?? '',
           industry: (p.industry as string) ?? '',
@@ -386,13 +387,8 @@ export function ProfileEditor() {
               />
             </div>
             <div>
-              <Label>Languages</Label>
-              <ChipSelect
-                options={LANGUAGES}
-                value={form.languages}
-                onChange={(v) => update('languages', v)}
-                max={5}
-              />
+              <Label>Languages you&apos;re comfortable chatting in</Label>
+              <LanguagePicker value={form.languages} onChange={(v) => update('languages', v)} />
             </div>
             <div>
               <Label htmlFor="city">City</Label>

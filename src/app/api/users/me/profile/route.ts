@@ -10,6 +10,7 @@ import { computeProfileCompleteness, getCompletenessHints } from '@/lib/profile/
 import { getUserTier, tierFeatures } from '@/lib/subscription';
 import { resolveBlurredPhotoIndices, sanitizeBlurredPhotoIndices } from '@/lib/photo-privacy';
 import { db } from '@/lib/db';
+import { canonicalLanguages } from '@/lib/constants/languages';
 
 function parseJsonArray(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
@@ -54,7 +55,7 @@ export async function GET(request: Request) {
       profile: {
         ...profile,
         interests: parseJsonArray(profile.interests),
-        languages: parseJsonArray(profile.languages),
+        languages: canonicalLanguages(parseJsonArray(profile.languages)),
         lifestyle: parseJsonArray(profile.lifestyle),
         photos,
         personalityPrompts: parsePrompts(profile.personalityPrompts),

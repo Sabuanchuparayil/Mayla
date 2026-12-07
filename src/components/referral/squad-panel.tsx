@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { CoachMark } from '@/components/ui/coach-mark';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -121,6 +122,10 @@ export function SquadPanel() {
 
   return (
     <Card>
+      <CoachMark id="squads" title="What is a squad?">
+        A squad is your friend group on Mayla. When it reaches 3 members, with women in the
+        majority, you unlock Squad Discover: profiles your friends have vouched for.
+      </CoachMark>
       <CardHeader
         title="Your squad"
         description="Bring your friend group — Squad Discover unlocks at 3 members, with women in the majority."
@@ -217,6 +222,10 @@ export function SquadPanel() {
 
             {detail.unlocked ? (
               <div>
+                <CoachMark id="vouching" title="What does vouching do?">
+                  Vouching tells your squad you know someone and would recommend them. Vouched
+                  profiles show up first in everyone&apos;s Squad Discover.
+                </CoachMark>
                 <h4 className="mb-2 text-sm font-semibold">Squad Discover</h4>
                 {feed.length === 0 ? (
                   <p className="text-sm text-muted-foreground">No vouched profiles yet — like someone in Discover and vouch for them here.</p>

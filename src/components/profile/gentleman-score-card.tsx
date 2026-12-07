@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { CoachMark } from '@/components/ui/coach-mark';
 import { Card } from '@/components/ui/card';
 import { apiFetch } from '@/lib/api/client';
 
@@ -24,6 +25,10 @@ export function GentlemanScoreCard() {
 
   return (
     <Card className="animate-fade-up delay-200">
+      <CoachMark id="gentleman-score" title="What is the Gentleman Score?">
+        It reflects how people experience talking to you — replying, being respectful, not being
+        reported. A higher score earns more visibility.
+      </CoachMark>
       <div className="flex items-start gap-4">
         <div className="rounded-xl bg-indigo-50 p-3 dark:bg-indigo-900/30">
           <span className="text-lg text-indigo-600 dark:text-indigo-400">

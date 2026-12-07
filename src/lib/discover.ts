@@ -1,4 +1,5 @@
 import { db } from '@/lib/db';
+import { canonicalLanguages, sharedLanguages } from '@/lib/constants/languages';
 import { AppError, ErrorCodes } from '@/lib/api/errors';
 import { findNearbyProfiles, getEffectiveProfileCoords } from '@/lib/geo';
 import { getSwipeLimit, getUserTier, tierFeatures } from '@/lib/subscription';
@@ -114,9 +115,16 @@ function passesPreferenceFilters(
     if (!prefs.nationalities.includes(profile.nationality)) return false;
   }
 
-  // Language is a ranking signal, never a filter: a shared language should lift a
-  // profile in the feed, but two people who speak different languages can still
-  // be a good match (they can learn, or meet in the app's English UI).
+  // Language ranks profiles rather than hiding them: a shared language lifts a
+  // profile, and two people with no common language can still be a good match.
+  // It only excludes when the person has explicitly made it a dealbreaker.
+  if (
+    prefs.dealbreakers.language === '1' &&
+    prefs.languages.length > 0 &&
+    sharedLanguages(parseJsonArray(profile.languages), prefs.languages).length === 0
+  ) {
+    return false;
+  }
 
   if (prefs.relationshipGoals.length > 0 && profile.relationshipGoal) {
     if (!prefs.relationshipGoals.includes(profile.relationshipGoal as never)) return false;
@@ -247,7 +255,7 @@ export async function getDiscoverFeed(
     birthDate: viewerProfile?.birthDate,
     gender: viewerProfile?.gender,
     nationality: viewerProfile?.nationality,
-    languages: parseJsonArray(viewerProfile?.languages),
+    languages: canonicalLanguages(parseJsonArray(viewerProfile?.languages)),
     interests: parseJsonArray(viewerProfile?.interests),
     lifestyle: parseJsonArray(viewerProfile?.lifestyle),
     dreamDates: parseJsonArray(viewerProfile?.dreamDates),
@@ -294,7 +302,7 @@ export async function getDiscoverFeed(
         birthDate: p.birthDate,
         gender: p.gender,
         nationality: p.nationality,
-        languages: parseJsonArray(p.languages),
+        languages: canonicalLanguages(parseJsonArray(p.languages)),
         interests: parseJsonArray(p.interests),
         lifestyle: parseJsonArray(p.lifestyle),
         dreamDates: parseJsonArray(p.dreamDates),
@@ -349,7 +357,7 @@ export async function getDiscoverFeed(
         photos: parseJsonArray(p.photos),
         interests: parseJsonArray(p.interests),
         lifestyle: parseJsonArray(p.lifestyle),
-        languages: parseJsonArray(p.languages),
+        languages: canonicalLanguages(parseJsonArray(p.languages)),
         nationality: p.nationality,
         relationshipGoal: p.relationshipGoal,
         relationshipGoalLabel: relationshipGoalLabel(p.relationshipGoal),
@@ -517,7 +525,7 @@ export async function recordSwipe(
     userId: fromUserId,
     birthDate: viewerProfile?.birthDate,
     nationality: viewerProfile?.nationality,
-    languages: parseJsonArray(viewerProfile?.languages),
+    languages: canonicalLanguages(parseJsonArray(viewerProfile?.languages)),
     interests: parseJsonArray(viewerProfile?.interests),
     lifestyle: parseJsonArray(viewerProfile?.lifestyle),
     relationshipGoal: viewerProfile?.relationshipGoal,
@@ -531,7 +539,7 @@ export async function recordSwipe(
     userId: toUserId,
     birthDate: targetProfile?.birthDate,
     nationality: targetProfile?.nationality,
-    languages: parseJsonArray(targetProfile?.languages),
+    languages: canonicalLanguages(parseJsonArray(targetProfile?.languages)),
     interests: parseJsonArray(targetProfile?.interests),
     lifestyle: parseJsonArray(targetProfile?.lifestyle),
     relationshipGoal: targetProfile?.relationshipGoal,

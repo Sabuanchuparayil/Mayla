@@ -1,4 +1,5 @@
 import { db } from '@/lib/db';
+import { MAX_PREFERRED_LANGUAGES, canonicalLanguages } from '@/lib/constants/languages';
 import type { Tier } from '@/lib/subscription';
 import type { RelationshipGoalValue } from '@/lib/constants/profile-options';
 
@@ -59,7 +60,7 @@ export function parsePreferences(row: {
     ageMin: row.ageMin,
     ageMax: row.ageMax,
     nationalities: parseJsonArray(row.nationalities),
-    languages: parseJsonArray(row.languages),
+    languages: canonicalLanguages(parseJsonArray(row.languages), MAX_PREFERRED_LANGUAGES),
     maxDistanceKm: row.maxDistanceKm,
     relationshipGoals: parseJsonArray(row.relationshipGoals) as RelationshipGoalValue[],
     dealbreakers: parseDealbreakers(row.dealbreakers),
@@ -116,4 +117,28 @@ export function maxGoalFiltersForTier(tier: Tier): number {
 
 export function canFilterByGoals(tier: Tier): boolean {
   return tier !== 'FREE';
+}
+
+/** Below this many people a hard language filter leaves a feed that reads as empty. */
+export const LANGUAGE_FILTER_MIN_PROFILES = 20;
+
+/**
+ * How many people a language dealbreaker would leave in this person's feed, by
+ * the same rules discovery starts from: verified, admitted, not suspended, of the
+ * gender they want to see, speaking at least one of the languages asked for.
+ */
+export async function countLanguageMatches(
+  userId: string,
+  languages: string[],
+  genders: string[],
+): Promise<number> {
+  const rows = await db.$queryRaw<{ n: bigint }[]>`
+    SELECT count(*) AS n
+    FROM profiles p
+    JOIN users u ON u.id = p."userId"
+    WHERE u.verified AND u."onboardingCompleted" AND u."suspendedAt" IS NULL
+      AND p."userId" <> ${userId}
+      AND p.languages ?| ${languages}::text[]
+      AND (cardinality(${genders}::text[]) = 0 OR p.gender = ANY(${genders}::text[]))`;
+  return Number(rows[0]?.n ?? 0);
 }

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { MAX_PROFILE_LANGUAGES } from '@/lib/constants/languages';
+import { MAX_PROFILE_LANGUAGES, MAX_PREFERRED_LANGUAGES, canonicalLanguages } from '@/lib/constants/languages';
 
 const relationshipGoalEnum = z.enum([
   'MARRIAGE',
@@ -22,7 +22,7 @@ export const profileUpdateSchema = z.object({
   birthDate: z.string().datetime().nullable().optional(),
   gender: z.string().max(30).nullable().optional(),
   nationality: z.string().max(10).nullable().optional(),
-  languages: z.array(z.string().max(50)).max(MAX_PROFILE_LANGUAGES).optional(),
+  languages: z.array(z.string().max(50)).max(MAX_PROFILE_LANGUAGES).transform((v) => canonicalLanguages(v)).optional(),
   education: z.string().max(100).nullable().optional(),
   jobTitle: z.string().max(100).nullable().optional(),
   industry: z.string().max(100).nullable().optional(),
@@ -60,7 +60,7 @@ export const onboardingProfileSchema = z.object({
   gender: z.string().min(1).max(30),
   // Skippable at signup; filled in later through profile prompts.
   nationality: z.string().min(1).max(10).optional(),
-  languages: z.array(z.string().max(50)).max(MAX_PROFILE_LANGUAGES).optional(),
+  languages: z.array(z.string().max(50)).max(MAX_PROFILE_LANGUAGES).transform((v) => canonicalLanguages(v)).optional(),
   education: z.string().max(100).optional(),
   jobTitle: z.string().max(100).optional(),
   industry: z.string().max(100).optional(),
@@ -85,7 +85,7 @@ export const preferencesUpdateSchema = z.object({
   ageMin: z.number().int().min(18).max(99).nullable().optional(),
   ageMax: z.number().int().min(18).max(99).nullable().optional(),
   nationalities: z.array(z.string().max(10)).max(20).optional(),
-  languages: z.array(z.string().max(50)).max(MAX_PROFILE_LANGUAGES).optional(),
+  languages: z.array(z.string().max(50)).max(MAX_PREFERRED_LANGUAGES).transform((v) => canonicalLanguages(v, MAX_PREFERRED_LANGUAGES)).optional(),
   maxDistanceKm: z.number().int().min(5).max(500).optional(),
   relationshipGoals: z.array(relationshipGoalEnum).max(7).optional(),
   dealbreakers: z.record(z.string(), z.string()).optional(),

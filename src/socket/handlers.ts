@@ -7,6 +7,7 @@ import { db } from '@/lib/db';
 import { recordMessageSent, recordMessageReply, scheduleGentlemanScoreRefresh } from '@/lib/gentleman-score';
 import { sendPushToUser } from '@/lib/push';
 import { completeReferralForUser } from '@/lib/referral';
+import { suggestLanguageFor } from '@/lib/language-nudge';
 
 async function authenticateSocket(socket: Socket): Promise<string | null> {
   const token =
@@ -97,6 +98,13 @@ export function registerSocketHandlers(io: Server): void {
           senderId: userId,
           content: payload.content.slice(0, 5000),
         });
+
+        // Offer to add a language they just wrote in. Never blocks or fails the send.
+        void suggestLanguageFor(userId, payload.content)
+          .then((suggestion) => {
+            if (suggestion) socket.emit('language:suggest', suggestion);
+          })
+          .catch(() => undefined);
 
         await recordMessageSent(userId, payload.content.length);
         scheduleGentlemanScoreRefresh(userId);

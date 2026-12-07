@@ -69,9 +69,11 @@ export function ChatPanel({
   const [icebreakers, setIcebreakers] = useState<string[]>([]);
   const [showMenu, setShowMenu] = useState(false);
   const [showBlockReport, setShowBlockReport] = useState(false);
-  const [locale, setLocale] = useState('en');
+  // The language this person reads in — their primary typed language, not the UI language.
+  const [readerLang, setReaderLang] = useState('en');
   const [translations, setTranslations] = useState<Record<string, string>>({});
   const [sendError, setSendError] = useState('');
+  const [languageSuggestion, setLanguageSuggestion] = useState<{ code: string; label: string } | null>(null);
   const [canSendMessage, setCanSendMessage] = useState(true);
   const [ladiesFirstHint, setLadiesFirstHint] = useState<string | null>(null);
   const [otherTyping, setOtherTyping] = useState(false);
@@ -89,8 +91,9 @@ export function ChatPanel({
     apiFetch<{ icebreakers: string[] }>(`/api/matches/${matchId}/icebreakers`).then((r) => {
       if (r.success) setIcebreakers(r.data.icebreakers);
     });
-    apiFetch<{ profile: { locale?: string } | null }>('/api/users/me/profile').then((r) => {
-      if (r.success && r.data.profile?.locale) setLocale(r.data.profile.locale);
+    apiFetch<{ profile: { languages?: string[] } | null }>('/api/users/me/profile').then((r) => {
+      const primary = r.success ? r.data.profile?.languages?.[0] : undefined;
+      if (primary && primary !== 'other') setReaderLang(primary);
     });
     apiFetch<{ canSendMessage: boolean; ladiesFirstHint: string | null }>(`/api/matches/${matchId}`).then(
       (r) => {
@@ -103,10 +106,26 @@ export function ChatPanel({
     fetch(`/api/matches/${matchId}/messages`, { method: 'PATCH', credentials: 'include' });
   }, [matchId]);
 
+  async function addSuggestedLanguage() {
+    if (!languageSuggestion) return;
+    const current = await apiFetch<{ profile: { languages?: string[] } | null }>('/api/users/me/profile');
+    const listed = current.success ? (current.data.profile?.languages ?? []) : [];
+    // A full list (3) means a choice only they can make; send them to their profile.
+    if (listed.length >= 3) {
+      window.location.assign('/profile');
+      return;
+    }
+    const result = await apiFetch('/api/users/me/profile', {
+      method: 'PATCH',
+      body: JSON.stringify({ languages: [...listed, languageSuggestion.code] }),
+    });
+    if (result.success) setLanguageSuggestion(null);
+  }
+
   async function translateMessage(messageId: string, content: string) {
     const result = await apiFetch<{ translated: string }>('/api/translate', {
       method: 'POST',
-      body: JSON.stringify({ text: content, targetLang: locale }),
+      body: JSON.stringify({ text: content, targetLang: readerLang }),
     });
     if (result.success) {
       setTranslations((prev) => ({ ...prev, [messageId]: result.data.translated }));
@@ -148,12 +167,15 @@ export function ChatPanel({
       }
     };
     socket.on('message:new', onMessage);
+    const onSuggest = (suggestion: { code: string; label: string }) => setLanguageSuggestion(suggestion);
     socket.on('error', onError);
+    socket.on('language:suggest', onSuggest);
     socket.on('typing:update', onTyping);
     socket.on('messages:read', onRead);
     return () => {
       socket.off('message:new', onMessage);
       socket.off('error', onError);
+      socket.off('language:suggest', onSuggest);
       socket.off('typing:update', onTyping);
       socket.off('messages:read', onRead);
       socket.emit('leave:match', matchId);
@@ -268,6 +290,20 @@ export function ChatPanel({
       {!canSendMessage && ladiesFirstHint ? (
         <div className="border-b border-amber-200/50 bg-amber-50 px-5 py-2.5 text-sm text-amber-800 dark:border-amber-800/30 dark:bg-amber-950/30 dark:text-amber-300">
           🔒 {ladiesFirstHint}
+        </div>
+      ) : null}
+
+      {languageSuggestion ? (
+        <div role="status" className="flex items-center justify-between gap-3 border-b border-primary/20 bg-primary/5 px-5 py-2.5 text-sm">
+          <span>You write in {languageSuggestion.label} — add it to your profile?</span>
+          <span className="flex gap-2">
+            <Button size="sm" onClick={() => void addSuggestedLanguage()}>
+              Add
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setLanguageSuggestion(null)}>
+              No thanks
+            </Button>
+          </span>
         </div>
       ) : null}
 

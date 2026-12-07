@@ -404,14 +404,18 @@ export function DiscoverFeed() {
             <HeartIcon className="h-7 w-7 text-muted-foreground/40" />
           </div>
           <p className="font-[family-name:var(--font-playfair)] text-lg font-semibold text-foreground/70">
-            No more profiles nearby
+            No one left nearby tonight
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
-            Try widening your distance filters or check back later for new faces
+            Widen your distance, or see what&apos;s on this week — events are the best way to meet
+            people in person.
           </p>
           <div className="mt-5 flex flex-wrap justify-center gap-2">
             <Button variant="outline" onClick={() => setShowFilters(true)}>
-              Adjust filters
+              Widen distance
+            </Button>
+            <Button href="/events" variant="outline">
+              See events
             </Button>
             <Button
               onClick={() => {

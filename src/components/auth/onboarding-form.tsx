@@ -10,12 +10,13 @@ import type { OnboardingDefaults } from '@/lib/profile/onboarding-defaults';
 import { INTENT_OPTIONS } from '@/lib/profile/onboarding-intent';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { ChipSelect, SingleSelectChips } from '@/components/ui/chip-select';
+import { SingleSelectChips } from '@/components/ui/chip-select';
+import { LanguagePicker } from '@/components/ui/language-picker';
 import { PhotoUpload } from '@/components/profile/photo-upload';
 import { apiFetch } from '@/lib/api/client';
 import { clearStoredInviteCode, readStoredInviteCode, readStoredSquadInvite } from '@/lib/invite-storage';
-import { GENDERS, NATIONALITIES, LANGUAGES } from '@/lib/constants/profile-options';
-import { MAX_PROFILE_LANGUAGES, normalizeLanguage } from '@/lib/constants/languages';
+import { GENDERS, NATIONALITIES } from '@/lib/constants/profile-options';
+import { MAX_PROFILE_LANGUAGES, canonicalLanguages } from '@/lib/constants/languages';
 
 const STEPS = ['You', 'Intent', 'About you', 'Verify'] as const;
 
@@ -43,13 +44,9 @@ function readDraft(userId: string): Draft | null {
   }
 }
 
-/** The browser's own languages, as the labels the language chips use. */
+/** The browser's own languages, as stored codes. */
 function browserLanguages(): string[] {
-  const labels = navigator.languages
-    .map((tag) => normalizeLanguage(tag.split('-')[0] ?? ''))
-    .map((code) => LANGUAGES.find((l) => normalizeLanguage(l) === code))
-    .filter((label): label is string => Boolean(label));
-  return [...new Set(labels)].slice(0, MAX_PROFILE_LANGUAGES);
+  return canonicalLanguages(navigator.languages.map((tag) => tag.split('-')[0] ?? ''), MAX_PROFILE_LANGUAGES);
 }
 
 function initialState(userId: string, defaults?: OnboardingDefaults): Draft {
@@ -65,7 +62,7 @@ function initialState(userId: string, defaults?: OnboardingDefaults): Draft {
       photos: defaults?.photos ?? [],
       relationshipGoal: defaults?.relationshipGoal ?? '',
       nationality: defaults?.nationality ?? '',
-      languages: defaults?.languages?.length ? defaults.languages : browserLanguages(),
+      languages: defaults?.languages?.length ? canonicalLanguages(defaults.languages) : browserLanguages(),
       city: defaults?.city ?? '',
     },
   };
@@ -275,12 +272,7 @@ function Wizard({ userId, defaults }: { userId: string; defaults?: OnboardingDef
             </div>
             <div>
               <Label>Languages you&apos;re comfortable chatting in</Label>
-              <ChipSelect
-                options={LANGUAGES}
-                value={form.languages}
-                onChange={(v) => update('languages', v)}
-                max={MAX_PROFILE_LANGUAGES}
-              />
+              <LanguagePicker value={form.languages} onChange={(v) => update('languages', v)} />
             </div>
             <div>
               <Label htmlFor="city">City</Label>
