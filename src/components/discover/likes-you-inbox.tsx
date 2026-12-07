@@ -13,6 +13,8 @@ type LikeEntry = {
   canLikeBack: boolean;
   likedAt: string;
   compatibilityHint: string | null;
+  note: string | null;
+  hasNote: boolean;
 };
 
 export function LikesYouInbox() {
@@ -22,6 +24,7 @@ export function LikesYouInbox() {
   const [inviteToReveal, setInviteToReveal] = useState(false);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     apiFetch<{ likes: LikeEntry[]; canReveal: boolean; referralReveal: boolean; total: number; inviteToReveal?: boolean }>(
@@ -39,6 +42,20 @@ export function LikesYouInbox() {
       },
     );
   }, []);
+
+  async function reveal(userId: string) {
+    setError('');
+    const result = await apiFetch<{ revealed: boolean }>('/api/discover/likes-you/reveal', {
+      method: 'POST',
+      body: JSON.stringify({ userId, idempotencyKey: crypto.randomUUID() }),
+    });
+    if (!result.success) {
+      setError(result.error.message);
+      return;
+    }
+    const fresh = await apiFetch<{ likes: LikeEntry[] }>('/api/discover/likes-you');
+    if (fresh.success) setLikes(fresh.data.likes);
+  }
 
   async function likeBack(userId: string) {
     const result = await apiFetch<{ matchId: string }>('/api/discover/likes-you', {
@@ -72,6 +89,12 @@ export function LikesYouInbox() {
         ) : null}
       </div>
 
+      {error ? (
+        <p className="mb-3 text-sm text-red-600">
+          {error} <a href="/settings" className="underline">Get credits</a>
+        </p>
+      ) : null}
+
       {likes.length === 0 ? (
         <p className="text-sm text-muted-foreground">No new likes yet — keep swiping!</p>
       ) : (
@@ -90,6 +113,10 @@ export function LikesYouInbox() {
               </div>
               <div className="min-w-0 flex-1">
                 <p className={`font-medium ${like.blurred ? 'blur-[4px]' : ''}`}>{like.displayName}</p>
+                {like.note ? <p className="text-sm italic">“{like.note}”</p> : null}
+                {like.blurred && like.hasNote ? (
+                  <p className="text-xs text-muted-foreground">Sent you a note</p>
+                ) : null}
                 {like.compatibilityHint ? (
                   <p className="text-xs text-muted-foreground">{like.compatibilityHint}</p>
                 ) : null}
@@ -98,7 +125,11 @@ export function LikesYouInbox() {
                 <Button size="sm" onClick={() => void likeBack(like.userId)}>
                   Like back
                 </Button>
-              ) : null}
+              ) : (
+                <Button size="sm" variant="outline" onClick={() => void reveal(like.userId)}>
+                  Reveal (1 credit)
+                </Button>
+              )}
             </li>
           ))}
         </ul>

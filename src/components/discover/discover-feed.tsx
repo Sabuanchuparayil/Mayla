@@ -268,6 +268,9 @@ export function DiscoverFeed() {
     }
   }
 
+  const [note, setNote] = useState('');
+  const [noteOpen, setNoteOpen] = useState(false);
+
   async function swipe(action: 'LIKE' | 'PASS') {
     if (!current || swipingRef.current) return;
     swipingRef.current = true;
@@ -277,7 +280,11 @@ export function DiscoverFeed() {
 
     const result = await apiFetch<MatchResult>('/api/discover/swipe', {
       method: 'POST',
-      body: JSON.stringify({ targetUserId: current.userId, action }),
+      body: JSON.stringify({
+        targetUserId: current.userId,
+        action,
+        ...(action === 'LIKE' && note.trim() ? { note: note.trim() } : {}),
+      }),
     });
 
     setTimeout(() => {
@@ -300,6 +307,8 @@ export function DiscoverFeed() {
       // watching the current profile, which caused a second render per swipe.
       setDateRequestSent(false);
       setGiftSent(false);
+      setNote('');
+      setNoteOpen(false);
     }, 300);
   }
 
@@ -548,6 +557,24 @@ export function DiscoverFeed() {
                   {giftSent ? t('giftSent') : t('sendGift')}
                 </Button>
               ) : null}
+              {noteOpen ? (
+                <div>
+                  <textarea
+                    value={note}
+                    onChange={(e) => setNote(e.target.value.slice(0, 200))}
+                    rows={2}
+                    maxLength={200}
+                    placeholder={`Say something to ${current.displayName}…`}
+                    aria-label="Note with your like"
+                    className="w-full resize-none rounded-xl border border-warm-300 bg-transparent p-3 text-sm dark:border-warm-400/20"
+                  />
+                  <p className="text-right text-xs text-muted-foreground">{note.length}/200</p>
+                </div>
+              ) : (
+                <Button variant="outline" size="sm" onClick={() => setNoteOpen(true)}>
+                  Add a note
+                </Button>
+              )}
               <div className="flex gap-3">
               <button
                 type="button"
