@@ -107,6 +107,15 @@ Both are inert unless set, so a deploy without them behaves exactly as before.
 - `CITY_GATE_MEN_PER_WOMAN` — optional cap on admitted men per verified woman in a city (needs the gate on). The waitlist sweep admits oldest-first up to the open seats instead of the whole queue; unset or `0` means no cap beyond the threshold.
 - `FOUNDING_MEMBER_LIMIT` — size of the Founding Member cohort (default 1000). Each member gets the badge and permanent priority placement.
 
+## Phase 2 monetisation
+
+- **Pricing book:** one Stripe Price per market (`AE`/`SA`/`EG`) and plan; amounts live in Stripe. Env names are listed in `.env.example` (`STRIPE_PRICE_<TIER>_<WEEKLY|MONTHLY>_<MARKET>`, `STRIPE_PRICE_PACK_<SKU>_<MARKET>`). A market with no Price for an item simply does not sell it.
+- **Credits** (`credit_balances` + append-only `credit_ledger`): Notes, Boosts, Reveals. Every grant/spend carries a unique idempotency key; spends and their effect commit in one transaction.
+- **Tax:** Stripe Tax is on for every real sale (`STRIPE_AUTOMATIC_TAX=false` to opt out). Stripe Prices must have `tax_behavior` set.
+- **Mock payments never run in production:** with no real Stripe key a production deploy returns 503 for purchases instead of granting them.
+- **Tickets:** paid events hold seats with a pending order (30 min), tickets are issued only by the signed webhook, door check-in is a conditional update on the ticket code.
+- Women stay free on messaging; verification is never charged.
+
 ## Critical Rules
 
 1. **Database is PostGIS** — use `postgis/postgis:17-3.5-alpine`. Geo uses PostGIS functions.

@@ -15,6 +15,10 @@ const eventUpdateSchema = z.object({
   category: z.string().min(1).max(100).optional(),
   startsAt: z.string().datetime().optional(),
   maxAttendees: z.number().int().positive().nullable().optional(),
+  priceMinor: z.number().int().positive().nullable().optional(),
+  currency: z.enum(['aed', 'sar', 'egp']).nullable().optional(),
+}).refine((e) => (e.priceMinor == null) === (e.currency == null) || (e.priceMinor === undefined && e.currency === undefined), {
+  message: 'priceMinor and currency go together',
 });
 
 export async function PATCH(

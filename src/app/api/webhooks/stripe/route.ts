@@ -11,6 +11,8 @@ import {
   mockCancel,
 } from '@/lib/subscription';
 import { db } from '@/lib/db';
+import { fulfilPackPurchase, PACK_KIND } from '@/lib/credit-packs';
+import { expireOrder, fulfilOrder, recordExternalRefund, TICKET_KIND } from '@/lib/tickets';
 
 function parseTier(tier: string | undefined): 'GOLD' | 'PLATINUM' | null {
   if (tier === 'GOLD' || tier === 'PLATINUM') return tier;
@@ -19,10 +21,13 @@ function parseTier(tier: string | undefined): 'GOLD' | 'PLATINUM' | null {
 
 type StripeObject = {
   id?: string;
-  metadata?: { userId?: string; tier?: string };
+  metadata?: { userId?: string; tier?: string; kind?: string; orderId?: string; sku?: string };
   customer?: string | { id?: string } | null;
   subscription?: string | { id?: string } | null;
   status?: string;
+  payment_status?: string;
+  payment_intent?: string | { id?: string } | null;
+  refunded?: boolean;
 };
 
 function objectId(value: string | { id?: string } | null | undefined): string | null {
@@ -41,7 +46,33 @@ function periodEndFrom(subscription: unknown): Date | null {
   return typeof seconds === 'number' ? new Date(seconds * 1000) : null;
 }
 
+/** One-off purchases (credit packs, event tickets) share the Checkout events with subscriptions. */
+async function handlePurchaseSession(session: StripeObject): Promise<boolean> {
+  const kind = session.metadata?.kind;
+
+  if (kind === PACK_KIND) {
+    await fulfilPackPurchase({
+      id: session.id,
+      metadata: session.metadata,
+      payment_status: session.payment_status,
+    });
+    return true;
+  }
+
+  if (kind === TICKET_KIND) {
+    // Async methods complete the session before the money lands; wait for paid.
+    if (session.payment_status === 'paid' && session.metadata?.orderId) {
+      await fulfilOrder(session.metadata.orderId, objectId(session.payment_intent));
+    }
+    return true;
+  }
+
+  return false;
+}
+
 async function handleCheckoutCompleted(session: StripeObject, at: Date) {
+  if (await handlePurchaseSession(session)) return;
+
   const userId = session.metadata?.userId;
   const tier = parseTier(session.metadata?.tier);
   if (!userId || !tier) return;
@@ -188,6 +219,24 @@ export async function POST(request: Request) {
         case 'checkout.session.completed':
           await handleCheckoutCompleted(event.data.object as StripeObject, at);
           break;
+        case 'checkout.session.async_payment_succeeded':
+          await handlePurchaseSession(event.data.object as StripeObject);
+          break;
+        case 'checkout.session.expired': {
+          const session = event.data.object as StripeObject;
+          if (session.metadata?.kind === TICKET_KIND && session.metadata.orderId) {
+            await expireOrder(session.metadata.orderId);
+          }
+          break;
+        }
+        case 'charge.refunded': {
+          // A full refund made outside the app (the dashboard) still has to
+          // release the tickets. Partial refunds leave them valid.
+          const charge = event.data.object as StripeObject;
+          const paymentIntentId = objectId(charge.payment_intent);
+          if (charge.refunded && paymentIntentId) await recordExternalRefund(paymentIntentId);
+          break;
+        }
         case 'customer.subscription.updated':
           await handleSubscriptionUpdated(event.data.object as StripeObject, at);
           break;

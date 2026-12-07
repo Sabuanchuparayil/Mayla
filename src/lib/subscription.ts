@@ -1,20 +1,17 @@
 import { getAppBaseUrl } from '@/lib/app-url';
+import { AppError, ErrorCodes } from '@/lib/api/errors';
 import { db } from '@/lib/db';
 import { getStripe } from '@/lib/stripe';
+import {
+  checkoutTaxOptions,
+  getOrCreateStripeCustomer,
+  isStripeMockMode,
+  shouldMockPayments,
+  type Market,
+} from '@/lib/payments';
+import { PLAN_DAYS, subscriptionPriceId, type PaidTier, type Plan } from '@/lib/pricing';
 
 export type Tier = 'FREE' | 'GOLD' | 'PLATINUM';
-
-export function isStripeMockMode(): boolean {
-  const key = process.env.STRIPE_SECRET_KEY;
-  if (!key || key.length < 20) return true;
-  if (key.includes('placeholder') || key.includes('mock') || key.includes('dummy')) return true;
-  return false;
-}
-
-const STRIPE_PRICES: Record<'GOLD' | 'PLATINUM', string | undefined> = {
-  GOLD: process.env.STRIPE_PRICE_GOLD,
-  PLATINUM: process.env.STRIPE_PRICE_PLATINUM,
-};
 
 const SWIPE_LIMITS: Record<Tier, number | null> = {
   // 5/day never becomes a habit, so nothing ever converts. 20 does both.
@@ -64,9 +61,9 @@ export function getSwipeLimit(tier: Tier): number | null {
   return SWIPE_LIMITS[tier];
 }
 
-export async function mockUpgrade(userId: string, tier: 'GOLD' | 'PLATINUM') {
+export async function mockUpgrade(userId: string, tier: PaidTier, plan: Plan = 'MONTHLY') {
   const expiresAt = new Date();
-  expiresAt.setDate(expiresAt.getDate() + 30);
+  expiresAt.setDate(expiresAt.getDate() + PLAN_DAYS[plan]);
   return db.subscription.upsert({
     where: { userId },
     create: { userId, tier, status: 'ACTIVE', expiresAt },
@@ -88,44 +85,37 @@ export async function mockCancel(userId: string) {
 
 export async function createCheckoutSession(
   userId: string,
-  tier: 'GOLD' | 'PLATINUM',
+  tier: PaidTier,
+  plan: Plan,
+  market: Market,
   userEmail?: string | null,
 ): Promise<{ checkoutUrl: string | null; mock: boolean }> {
-  if (isStripeMockMode()) {
+  if (shouldMockPayments()) {
     return { checkoutUrl: null, mock: true };
   }
 
-  const priceId = STRIPE_PRICES[tier];
+  const priceId = subscriptionPriceId(tier, plan, market);
   if (!priceId) {
-    throw new Error(`Missing Stripe price ID for ${tier}. Set STRIPE_PRICE_${tier} env var.`);
+    throw new AppError(
+      ErrorCodes.NOT_FOUND,
+      `${tier} ${plan.toLowerCase()} is not available in ${market}`,
+      404,
+    );
   }
 
-  await ensureSubscription(userId);
-  const existing = await db.subscription.findUnique({ where: { userId } });
-  const stripe = getStripe();
+  const customerId = await getOrCreateStripeCustomer(userId, userEmail);
   const appUrl = getAppBaseUrl();
+  const metadata = { userId, tier, plan, market };
 
-  let customerId = existing?.stripeCustomerId ?? undefined;
-  if (!customerId) {
-    const customer = await stripe.customers.create({
-      email: userEmail ?? undefined,
-      metadata: { userId },
-    });
-    customerId = customer.id;
-    await db.subscription.update({
-      where: { userId },
-      data: { stripeCustomerId: customerId },
-    });
-  }
-
-  const session = await stripe.checkout.sessions.create({
+  const session = await getStripe().checkout.sessions.create({
     mode: 'subscription',
     customer: customerId,
     line_items: [{ price: priceId, quantity: 1 }],
     success_url: `${appUrl}/settings?checkout=success&tier=${tier}`,
     cancel_url: `${appUrl}/settings?checkout=cancelled`,
-    metadata: { userId, tier },
-    subscription_data: { metadata: { userId, tier } },
+    metadata,
+    subscription_data: { metadata },
+    ...checkoutTaxOptions(),
   });
 
   return { checkoutUrl: session.url, mock: false };

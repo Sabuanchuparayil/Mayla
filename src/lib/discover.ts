@@ -3,6 +3,8 @@ import { AppError, ErrorCodes } from '@/lib/api/errors';
 import { findNearbyProfiles, getEffectiveProfileCoords } from '@/lib/geo';
 import { getSwipeLimit, getUserTier, tierFeatures } from '@/lib/subscription';
 import { ensureRedisConnected } from '@/lib/redis';
+import { spendCredits } from '@/lib/credits';
+import { normalizeNote, takeFreeNote } from '@/lib/notes';
 import { getUserPreferences } from '@/lib/preferences';
 import {
   computeCompatibility,
@@ -415,6 +417,7 @@ export async function recordSwipe(
   fromUserId: string,
   toUserId: string,
   action: 'LIKE' | 'PASS',
+  noteInput?: string | null,
 ): Promise<{
   matched: boolean;
   matchId?: string;
@@ -448,11 +451,32 @@ export async function recordSwipe(
     }
   }
 
-  await db.swipe.upsert({
-    where: { fromUserId_toUserId: { fromUserId, toUserId } },
-    create: { fromUserId, toUserId, action },
-    update: { action },
-  });
+  // A note rides on a like only. Validated before anything is charged.
+  const note = action === 'LIKE' ? normalizeNote(noteInput) : null;
+  const saveSwipe = (client: Pick<typeof db, 'swipe'>) =>
+    client.swipe.upsert({
+      where: { fromUserId_toUserId: { fromUserId, toUserId } },
+      create: { fromUserId, toUserId, action, note },
+      update: { action, ...(note ? { note } : {}) },
+    });
+
+  let saved = false;
+  if (note) {
+    const existing = await db.swipe.findUnique({
+      where: { fromUserId_toUserId: { fromUserId, toUserId } },
+      select: { note: true },
+    });
+    // Editing a note already sent to this person is not a second note.
+    if (!existing?.note && !(await takeFreeNote(fromUserId, tier))) {
+      // The credit and the swipe commit together: no credit is lost to a failed
+      // save, and a retry of the same like is not charged twice.
+      await spendCredits(fromUserId, 'NOTE', `note:${fromUserId}:${toUserId}`, { reason: 'note' }, async (tx) => {
+        await saveSwipe(tx);
+      });
+      saved = true;
+    }
+  }
+  if (!saved) await saveSwipe(db);
 
   await incrementSwipeCount(fromUserId);
 

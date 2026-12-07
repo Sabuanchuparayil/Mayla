@@ -174,6 +174,7 @@ export const privacySettingsSchema = z.object({
 
 export const checkoutSchema = z.object({
   tier: z.enum(['GOLD', 'PLATINUM']),
+  plan: z.enum(['WEEKLY', 'MONTHLY']).default('MONTHLY'),
 });
 
 export const forgotPasswordSchema = z.object({
