@@ -1,3 +1,4 @@
+import { captureException } from '@/lib/monitoring';
 import { db } from '@/lib/db';
 import type { Prisma } from '@/generated/prisma/client';
 
@@ -23,7 +24,7 @@ export async function createAuditLog(params: AuditParams): Promise<void> {
       },
     });
   } catch (error) {
-    console.error('[AuditLog] Failed to write audit log:', error);
+    captureException(error, { where: 'audit log', action: params.action });
   }
 }
 

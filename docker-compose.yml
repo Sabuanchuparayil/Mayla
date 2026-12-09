@@ -50,6 +50,25 @@ services:
       timeout: 5s
       retries: 5
 
+  # Nightly pg_dump + mongodump to S3 (me-south-1). Needs BACKUP_BUCKET and AWS
+  # credentials allowed to write there; see docs/RUNBOOK-backups.md.
+  backup:
+    build: ./ops/backup
+    container_name: mayla_backup
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-mayla}:${POSTGRES_PASSWORD:-mayla_secret}@postgres:5432/${POSTGRES_DB:-mayla_db}
+      MONGODB_URL: mongodb://${MONGO_USER:-mayla}:${MONGO_PASSWORD:-mongo_secret}@mongodb:27017/${MONGO_DB:-mayla_db}?authSource=admin
+      BACKUP_BUCKET: ${BACKUP_BUCKET:-}
+      BACKUP_HEARTBEAT_URL: ${BACKUP_HEARTBEAT_URL:-}
+      BACKUP_HOUR_UTC: ${BACKUP_HOUR_UTC:-02}
+      AWS_REGION: ${AWS_REGION:-me-south-1}
+      AWS_ACCESS_KEY_ID: ${BACKUP_AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${BACKUP_AWS_SECRET_ACCESS_KEY:-}
+
 volumes:
   postgres_data:
   redis_data:

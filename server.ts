@@ -55,11 +55,15 @@ async function start() {
     { setSocketServer },
     { disconnectDb },
     { redis },
+    { flushAnalytics },
+    { flushMonitoring },
   ] = await Promise.all([
     import('./src/socket/handlers'),
     import('./src/lib/socket-io'),
     import('./src/lib/db'),
     import('./src/lib/redis'),
+    import('./src/lib/analytics'),
+    import('./src/lib/monitoring'),
   ]);
 
   const server = createServer((req, res) => {
@@ -102,6 +106,9 @@ async function start() {
 
     console.log('[shutdown] Disconnecting Prisma...');
     await disconnectDb();
+
+    console.log('[shutdown] Flushing analytics and error reports...');
+    await Promise.all([flushAnalytics(), flushMonitoring()]);
 
     console.log('[shutdown] Disconnecting Redis...');
     await Promise.all([redis.quit(), adapterPub.quit(), adapterSub.quit()]);

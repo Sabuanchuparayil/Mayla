@@ -1,8 +1,10 @@
+import { captureException } from '@/lib/monitoring';
 import type { Server, Socket } from 'socket.io';
 import { verifySocketToken } from '@/lib/auth/jwt';
 import { connectMongoDB } from '@/lib/mongodb';
 import { userCanAccessMatch, getMatchForUser } from '@/lib/matches';
 import { Message } from '@/models/message.model';
+import { track } from '@/lib/analytics';
 import { db } from '@/lib/db';
 import { recordMessageSent, recordMessageReply, scheduleGentlemanScoreRefresh } from '@/lib/gentleman-score';
 import { sendPushToUser } from '@/lib/push';
@@ -106,6 +108,8 @@ export function registerSocketHandlers(io: Server): void {
           })
           .catch(() => undefined);
 
+        // Count only: never the content.
+        track(userId, 'message_sent', { matchId: payload.matchId });
         await recordMessageSent(userId, payload.content.length);
         scheduleGentlemanScoreRefresh(userId);
 
@@ -149,7 +153,7 @@ export function registerSocketHandlers(io: Server): void {
         });
         socket.to(`match:${payload.matchId}`).emit('typing:update', { matchId: payload.matchId, userId, typing: false });
       } catch (error) {
-        console.error('[Socket] message:send error:', error);
+        captureException(error, { where: 'socket message:send', userId });
         socket.emit('error', { message: 'Failed to send message' });
       }
     });

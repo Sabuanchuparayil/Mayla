@@ -1,3 +1,4 @@
+import { captureException } from '@/lib/monitoring';
 import { LANGUAGES, detectLanguageFromScript } from '@/lib/constants/languages';
 
 // Target codes are the stored language codes (see constants/languages.ts), so a
@@ -125,7 +126,7 @@ export async function translateText(
       return { original: text, translated: google, targetLang, mock: false };
     }
   } catch (error) {
-    console.error('[Translation] provider error:', error);
+    captureException(error, { where: 'translation provider' });
   }
 
   return mockTranslate(text, targetLang);

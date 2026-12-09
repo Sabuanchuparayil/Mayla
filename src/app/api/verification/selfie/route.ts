@@ -3,6 +3,7 @@ export const dynamic = 'force-dynamic';
 import { handleApiError, AppError, ErrorCodes } from '@/lib/api/errors';
 import { apiSuccess } from '@/lib/api/response';
 import { requireCurrentUser } from '@/lib/auth/guard';
+import { track } from '@/lib/analytics';
 import { db } from '@/lib/db';
 import { verifySelfie } from '@/lib/verification';
 import { completeReferralForUser } from '@/lib/referral';
@@ -38,6 +39,8 @@ export async function POST(request: Request) {
         where: { id: user.id },
         data: { verified: true },
       });
+
+      track(user.id, 'verified', { mock: result.mock });
 
       // An invite only counts once the invited person is verified — not when they
       // finish typing their profile, which is free to fake.

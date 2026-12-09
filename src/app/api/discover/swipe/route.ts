@@ -7,6 +7,7 @@ import { requireCurrentUser } from '@/lib/auth/guard';
 import { recordSwipe, undoLastSwipe } from '@/lib/discover';
 import { emitToUser } from '@/lib/socket-io';
 import { sendPushToUser } from '@/lib/push';
+import { track } from '@/lib/analytics';
 import { db } from '@/lib/db';
 import { NOTE_MAX_LENGTH } from '@/lib/notes';
 import { z } from 'zod';
@@ -34,6 +35,8 @@ export async function POST(request: Request) {
     }
 
     if (result.matched && result.matchId) {
+      track(user.id, 'match_created', { matchId: result.matchId });
+      track(body.targetUserId, 'match_created', { matchId: result.matchId });
       emitToUser(body.targetUserId, 'match:new', {
         matchId: result.matchId,
         fromUserId: user.id,

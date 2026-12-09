@@ -4,6 +4,7 @@ import { getAppBaseUrl } from '@/lib/app-url';
 import { db } from '@/lib/db';
 import { checkoutTaxOptions, getOrCreateStripeCustomer, taxBehavior, shouldMockPayments } from '@/lib/payments';
 import { getStripe } from '@/lib/stripe';
+import { track } from '@/lib/analytics';
 import type { Prisma } from '@/generated/prisma/client';
 
 type Tx = Prisma.TransactionClient;
@@ -241,6 +242,7 @@ export async function fulfilOrder(orderId: string, paymentIntentId: string | nul
         code: newTicketCode(),
       })),
     });
+    track(order.userId, 'ticket_purchased', { eventId: order.eventId, quantity: order.quantity });
     return true;
   });
 }

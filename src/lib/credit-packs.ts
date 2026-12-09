@@ -10,6 +10,7 @@ import {
 } from '@/lib/payments';
 import { CREDIT_PACKS, packPriceId, type PackSku } from '@/lib/pricing';
 import { getStripe } from '@/lib/stripe';
+import { track } from '@/lib/analytics';
 
 /** Metadata that marks a Checkout Session as a credit-pack purchase. */
 export const PACK_KIND = 'credit_pack';
@@ -62,5 +63,6 @@ export async function fulfilPackPurchase(
   if (session.payment_status !== 'paid') return;
 
   const pack = CREDIT_PACKS[sku as PackSku];
-  await grantCredits(userId, pack.type, pack.quantity, `purchase:${sku}`, `stripe:${session.id}`);
+  const granted = await grantCredits(userId, pack.type, pack.quantity, `purchase:${sku}`, `stripe:${session.id}`);
+  if (granted) track(userId, 'purchase_completed', { kind: 'credit_pack', sku });
 }

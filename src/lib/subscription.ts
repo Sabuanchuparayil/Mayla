@@ -1,5 +1,6 @@
 import { getAppBaseUrl } from '@/lib/app-url';
 import { AppError, ErrorCodes } from '@/lib/api/errors';
+import { track } from '@/lib/analytics';
 import { db } from '@/lib/db';
 import { getStripe } from '@/lib/stripe';
 import {
@@ -131,6 +132,7 @@ export async function activateSubscriptionFromStripe(
   // Stripe owns the billing period; the +30 fallback only covers a webhook that
   // could not read it.
   const expiresAt = currentPeriodEnd ?? new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+  track(userId, 'purchase_completed', { kind: 'subscription', tier });
 
   return db.subscription.upsert({
     where: { userId },

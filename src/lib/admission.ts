@@ -1,3 +1,5 @@
+import { captureException } from '@/lib/monitoring';
+import { track } from '@/lib/analytics';
 import { db } from '@/lib/db';
 import { createAuditLog, AuditActions } from '@/lib/auth/audit';
 import { awardFoundingMember } from '@/lib/founding';
@@ -109,6 +111,12 @@ export async function admitUsers(
       }
     }
 
+    track(person.userId, 'onboarding_completed', {
+      origin,
+      referralCode: person.referralCode,
+      squad: Boolean(person.squadCode),
+    });
+
     await createAuditLog({
       userId: person.userId,
       action: AuditActions.ONBOARDING_COMPLETE,
@@ -171,7 +179,7 @@ export async function admitWaitlistedMenInUserCity(userId: string): Promise<numb
     // Nobody's verification or finish may fail because the queue behind them
     // could not be swept; the next balance change tries again. Logged so a
     // failing sweep is a visible 500 in the logs rather than a quiet 0.
-    console.error('[city-gate] Waitlist sweep failed for user', userId, error);
+    captureException(error, { where: 'waitlist sweep', userId });
     return 0;
   }
 }

@@ -14,6 +14,7 @@ import { verifyRefreshToken } from '@/lib/auth/jwt';
 import { applyReferralCode } from '@/lib/referral';
 import { evaluateCityGate, minVerifiedWomenPerCity, type CityGateResult } from '@/lib/city-gate';
 import { admitUsers, admitWaitlistedMenInUserCity, type AdmissionContext } from '@/lib/admission';
+import { track } from '@/lib/analytics';
 import { db } from '@/lib/db';
 
 export async function GET(request: Request) {
@@ -199,6 +200,7 @@ export async function PUT(request: Request) {
         }
       }
 
+      track(user.id, 'waitlisted', { city: cityGate.city, position: cityGate.position, referralCode: body.referralCode });
       return apiSuccess({ user: toSafeUser(user), waitlist: cityGate }, { status: 202 });
     }
 
