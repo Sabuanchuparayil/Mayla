@@ -1,7 +1,7 @@
 import { db } from '@/lib/db';
 import { canonicalLanguages, sharedLanguages } from '@/lib/constants/languages';
 import { AppError, ErrorCodes } from '@/lib/api/errors';
-import { findNearbyProfiles, getEffectiveProfileCoords } from '@/lib/geo';
+import { findNearbyProfiles, findUnlocatedCandidates, getEffectiveProfileCoords } from '@/lib/geo';
 import { getSwipeLimit, getUserTier, tierFeatures } from '@/lib/subscription';
 import { ensureRedisConnected } from '@/lib/redis';
 import { spendCredits } from '@/lib/credits';
@@ -21,7 +21,6 @@ import {
 } from '@/lib/constants/profile-options';
 import { clearExpiredAvailability, isAvailabilityActive, availabilityLabel } from '@/lib/availability';
 import { computeProfileCompleteness } from '@/lib/profile/completeness';
-import { getUsersHiddenByContacts, getBlockedContactUserIds } from '@/lib/contacts';
 import { gentlemanStars } from '@/lib/gentleman-score';
 import { resolveBlurredPhotoIndices } from '@/lib/photo-privacy';
 
@@ -68,24 +67,6 @@ function parsePrompts(value: unknown): { prompt: string; answer: string }[] {
       typeof (v as { prompt?: unknown }).prompt === 'string' &&
       typeof (v as { answer?: unknown }).answer === 'string',
   );
-}
-
-async function getBlockedUserIds(userId: string): Promise<string[]> {
-  const blocks = await db.userBlock.findMany({
-    where: {
-      OR: [{ blockerId: userId }, { blockedId: userId }],
-    },
-    select: { blockerId: true, blockedId: true },
-  });
-  return blocks.flatMap((b) => (b.blockerId === userId ? [b.blockedId] : [b.blockerId]));
-}
-
-async function getSwipedUserIds(userId: string): Promise<string[]> {
-  const swipes = await db.swipe.findMany({
-    where: { fromUserId: userId },
-    select: { toUserId: true },
-  });
-  return swipes.map((s) => s.toUserId);
 }
 
 function passesPreferenceFilters(
@@ -159,54 +140,34 @@ export async function getDiscoverFeed(
   const viewerProfile = await db.profile.findUnique({ where: { userId } });
   const viewerIsFemale = viewerProfile?.gender === 'FEMALE';
 
-  const blocked = await getBlockedUserIds(userId);
-  const contactBlocked = await getBlockedContactUserIds(userId);
-  const hiddenByContacts = await getUsersHiddenByContacts(userId);
-  const swiped = await getSwipedUserIds(userId);
-  const exclude = new Set([userId, ...blocked, ...contactBlocked, ...hiddenByContacts, ...swiped]);
-
-  let nearby: Awaited<ReturnType<typeof findNearbyProfiles>> = [];
-
   const coords =
     options.latitude != null && options.longitude != null
       ? { lat: options.latitude, lng: options.longitude }
       : await getEffectiveProfileCoords(userId);
 
   const radiusMeters = (prefs.maxDistanceKm ?? 100) * 1000;
+  const wanted = (options.limit ?? 20) * 3;
+
+  // Blocks, hidden contacts, suspensions, pauses and everyone already swiped on
+  // are excluded inside the query (see geo.ts), so the limit is spent on people
+  // who can actually be shown rather than on rows discarded afterwards.
+  let nearby: Awaited<ReturnType<typeof findNearbyProfiles>> = [];
+  let candidateIds: string[] = [];
 
   if (coords) {
-    nearby = await findNearbyProfiles(
-      coords.lat,
-      coords.lng,
-      radiusMeters,
-      userId,
-      (options.limit ?? 20) * 3,
-    );
+    nearby = await findNearbyProfiles(coords.lat, coords.lng, radiusMeters, userId, wanted, {
+      excludeSwiped: true,
+    });
+    candidateIds = nearby.map((p) => p.userId);
+  }
+  if (candidateIds.length === 0) {
+    candidateIds = await findUnlocatedCandidates(userId, wanted, { excludeSwiped: true });
   }
 
-  const nearbyIds = nearby.map((p) => p.userId).filter((id) => !exclude.has(id));
-
-  const baseWhere = {
-    NOT: { userId: { in: [...exclude] } },
-    profilePaused: false,
-    user: { onboardingCompleted: true, verified: true, suspendedAt: null },
-  };
-
-  let profiles;
-  if (nearbyIds.length > 0) {
-    profiles = await db.profile.findMany({
-      where: { ...baseWhere, userId: { in: nearbyIds } },
-      include: { user: { select: { verified: true, lastLoginAt: true } } },
-      take: (options.limit ?? 20) * 3,
-    });
-  } else {
-    profiles = await db.profile.findMany({
-      where: baseWhere,
-      include: { user: { select: { verified: true, lastLoginAt: true } } },
-      take: (options.limit ?? 20) * 3,
-      orderBy: { updatedAt: 'desc' },
-    });
-  }
+  const profiles = await db.profile.findMany({
+    where: { userId: { in: candidateIds } },
+    include: { user: { select: { verified: true, lastLoginAt: true } } },
+  });
 
   const platinumUserIds = new Set(
     (

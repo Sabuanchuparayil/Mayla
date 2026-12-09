@@ -116,6 +116,7 @@ model Profile {
   @@index([country])
   @@index([relationshipGoal])
   @@index([availableExpiry])
+  @@index([updatedAt])
   @@index([userId])
   @@map("profiles")
 }
