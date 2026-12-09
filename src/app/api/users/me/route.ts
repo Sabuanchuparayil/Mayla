@@ -15,6 +15,7 @@ import { applyReferralCode } from '@/lib/referral';
 import { evaluateCityGate, minVerifiedWomenPerCity, type CityGateResult } from '@/lib/city-gate';
 import { admitUsers, admitWaitlistedMenInUserCity, type AdmissionContext } from '@/lib/admission';
 import { track } from '@/lib/analytics';
+import { eraseUserData } from '@/lib/account-deletion';
 import { db } from '@/lib/db';
 
 export async function GET(request: Request) {
@@ -244,7 +245,7 @@ export async function DELETE(request: Request) {
       }
     }
 
-    await db.user.delete({ where: { id: user.id } });
+    await eraseUserData(user.id);
     await clearAuthCookies();
 
     return apiSuccess({ deleted: true });

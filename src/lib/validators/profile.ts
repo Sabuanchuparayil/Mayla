@@ -51,6 +51,7 @@ export const profileUpdateSchema = z.object({
   photoBlurUntilMatch: z.boolean().optional(),
   blurredPhotoIndices: z.array(z.number().int().min(0).max(5)).max(6).optional(),
   locale: z.enum(['en']).optional(),
+  ramadanMode: z.enum(['OFF', 'PAUSE', 'MARRIAGE_ONLY']).optional(),
 });
 
 export const onboardingProfileSchema = z.object({

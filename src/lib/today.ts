@@ -1,4 +1,5 @@
 import { db } from '@/lib/db';
+import { ramadanAround } from '@/lib/ramadan';
 import { seatsLeft } from '@/lib/tickets';
 
 export type TodayRow = { key: string; text: string; href: string; cta: string };
@@ -32,7 +33,7 @@ export async function getTodayRows(userId: string, verified: boolean): Promise<T
           SELECT 1 FROM swipes m
           WHERE m."fromUserId" = ${userId} AND m."toUserId" = s."fromUserId"
         )`,
-    db.profile.findUnique({ where: { userId }, select: { city: true } }),
+    db.profile.findUnique({ where: { userId }, select: { city: true, ramadanChoiceYear: true } }),
   ]);
 
   const likeCount = Number(liked[0]?.n ?? 0);
@@ -45,12 +46,26 @@ export async function getTodayRows(userId: string, verified: boolean): Promise<T
     });
   }
 
+  // A week before and throughout Ramadan, ask once how they want to use Mayla.
+  // Taking a break is offered as an equal choice, never as giving up.
+  const ramadan = ramadanAround(new Date(), 7);
+  if (ramadan && profile?.ramadanChoiceYear !== ramadan.year) {
+    rows.push({
+      key: 'ramadan',
+      text: 'Ramadan Mubarak — choose how you would like to use Mayla this month. A quiet break is always fine.',
+      href: '/settings#ramadan',
+      cta: 'Choose',
+    });
+  }
+
   if (profile?.city) {
     const events = await db.communityEvent.findMany({
       where: { startsAt: { gt: new Date() }, city: { equals: profile.city, mode: 'insensitive' } },
       orderBy: { startsAt: 'asc' },
-      take: 3,
+      take: 10,
     });
+    // In Ramadan the iftar gatherings are the event worth surfacing first.
+    if (ramadan?.active) events.sort((a, b) => Number(b.category === 'Iftar') - Number(a.category === 'Iftar'));
     for (const event of events) {
       const left = await seatsLeft(event.id, event.maxAttendees);
       if (left === 0) continue;

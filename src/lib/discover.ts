@@ -1,4 +1,5 @@
 import { db } from '@/lib/db';
+import { isRamadan } from '@/lib/ramadan';
 import { canonicalLanguages, sharedLanguages } from '@/lib/constants/languages';
 import { AppError, ErrorCodes } from '@/lib/api/errors';
 import { findNearbyProfiles, findUnlocatedCandidates, getEffectiveProfileCoords } from '@/lib/geo';
@@ -78,10 +79,20 @@ function passesPreferenceFilters(
     relationshipGoal: string | null;
     smoking: string | null;
     drinking: string | null;
+    ramadanMode: string;
   },
   prefs: Awaited<ReturnType<typeof getUserPreferences>>,
   distanceMeters: number | null,
+  ramadan: { active: boolean; viewerMode: string; viewerGoal: string | null },
 ): boolean {
+  // During Ramadan, someone who chose the marriage-minded mode sees only people
+  // looking for the same, and is shown only to them. Outside Ramadan this does nothing.
+  if (ramadan.active) {
+    const serious = (goal: string | null) => goal === 'MARRIAGE' || goal === 'LIFE_PARTNER';
+    if (ramadan.viewerMode === 'MARRIAGE_ONLY' && !serious(profile.relationshipGoal)) return false;
+    if (profile.ramadanMode === 'MARRIAGE_ONLY' && !serious(ramadan.viewerGoal)) return false;
+  }
+
   if (prefs.genderPref.length > 0 && profile.gender) {
     if (!prefs.genderPref.includes(profile.gender)) return false;
   }
@@ -129,7 +140,7 @@ function passesPreferenceFilters(
 export async function getDiscoverFeed(
   userId: string,
   options: { latitude?: number; longitude?: number; limit?: number } = {},
-): Promise<{ profiles: DiscoverProfile[]; swipeLimit: number | null; swipesUsedToday: number; canSeeAvailability: boolean; canSendDateRequests: boolean; canSendGifts: boolean }> {
+): Promise<{ profiles: DiscoverProfile[]; onRamadanBreak: boolean; swipeLimit: number | null; swipesUsedToday: number; canSeeAvailability: boolean; canSendDateRequests: boolean; canSendGifts: boolean }> {
   await clearExpiredAvailability();
   const tier = await getUserTier(userId);
   const features = tierFeatures(tier);
@@ -139,6 +150,19 @@ export async function getDiscoverFeed(
 
   const viewerProfile = await db.profile.findUnique({ where: { userId } });
   const viewerIsFemale = viewerProfile?.gender === 'FEMALE';
+
+  // A break is a break: no deck, and no pressure to come back before they want to.
+  if (isRamadan() && viewerProfile?.ramadanMode === 'PAUSE') {
+    return {
+      profiles: [],
+      onRamadanBreak: true,
+      swipeLimit,
+      swipesUsedToday,
+      canSeeAvailability: features.canSeeAvailability,
+      canSendDateRequests: features.dateRequestsPerWeek !== 0,
+      canSendGifts: features.canSendGifts,
+    };
+  }
 
   const coords =
     options.latitude != null && options.longitude != null
@@ -228,9 +252,15 @@ export async function getDiscoverFeed(
     lifestyleExpectations: viewerProfile?.lifestyleExpectations,
   };
 
+  const ramadanFilter = {
+    active: isRamadan(),
+    viewerMode: viewerProfile?.ramadanMode ?? 'OFF',
+    viewerGoal: viewerProfile?.relationshipGoal ?? null,
+  };
+
   const filteredProfiles = profiles.filter((p) => {
       const dist = distanceMap.get(p.userId) ?? null;
-      if (!passesPreferenceFilters(p, prefs, dist)) return false;
+      if (!passesPreferenceFilters(p, prefs, dist, ramadanFilter)) return false;
 
       if (p.incognitoMode && !visibleIncognitoSet.has(p.userId)) return false;
 
@@ -348,6 +378,7 @@ export async function getDiscoverFeed(
 
   return {
     profiles: feed,
+    onRamadanBreak: false,
     swipeLimit,
     swipesUsedToday,
     canSeeAvailability: features.canSeeAvailability,

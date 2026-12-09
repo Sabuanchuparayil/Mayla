@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import type { CompatibilityBreakdown } from '@/lib/compatibility';
@@ -102,9 +103,9 @@ export function MatchCelebration({
         </div>
         <p className="max-w-sm text-center text-xs text-muted-foreground">
           Know someone who&apos;d love Mayla?{' '}
-          <a href="/settings#invite" className="font-medium text-primary underline-offset-2 hover:underline">
+          <Link href="/settings#invite" className="font-medium text-primary underline-offset-2 hover:underline">
             Share your invite link
-          </a>
+          </Link>
           {shareLink ? (
             <>
               {' '}

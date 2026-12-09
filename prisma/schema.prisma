@@ -100,6 +100,10 @@ model Profile {
   availableTime           String?
   availableExpiry         DateTime?
   profilePaused           Boolean                               @default(false)
+  /// How they use Mayla during Ramadan; only has effect while it is under way.
+  ramadanMode             RamadanMode     @default(OFF)
+  /// The Ramadan (by Gregorian year of its start) they last answered the prompt for.
+  ramadanChoiceYear       Int?
   incognitoMode           Boolean                               @default(false)
   ladiesFirstMessaging    Boolean                               @default(false)
   dreamDates              Json                                  @default("[]")
@@ -237,6 +241,12 @@ model EventRsvp {
   @@unique([eventId, userId])
   @@index([userId])
   @@map("event_rsvps")
+}
+
+enum RamadanMode {
+  OFF
+  PAUSE
+  MARRIAGE_ONLY
 }
 
 enum CreditType {

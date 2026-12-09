@@ -15,6 +15,7 @@ import {
 } from '@/components/settings/privacy-panel';
 import { SafetyCenter } from '@/components/settings/safety-center';
 import { ReferralDashboard } from '@/components/referral/referral-dashboard';
+import { RamadanPanel } from '@/components/settings/ramadan-panel';
 import { SquadPanel } from '@/components/referral/squad-panel';
 import { StorePanel } from '@/components/billing/store-panel';
 import { apiFetch } from '@/lib/api/client';
@@ -97,7 +98,13 @@ export function SettingsPanel() {
 
   async function deleteAccount() {
     if (!confirm('Delete your account permanently? This cannot be undone.')) return;
-    await apiFetch('/api/users/me', { method: 'DELETE' });
+    const result = await apiFetch('/api/users/me', { method: 'DELETE' });
+    if (!result.success) {
+      // Erasure removes photos and messages as well; if any step failed the
+      // account is still intact, so say so and let them try again.
+      setMessage('We could not finish deleting your account. It is still active — please try again.');
+      return;
+    }
     window.location.href = '/login';
   }
 
@@ -141,6 +148,8 @@ export function SettingsPanel() {
       </div>
 
       <PreferencesPanel />
+
+      <RamadanPanel />
 
       <Card>
         <CardHeader title={t('privacyControls')} description="Pause, incognito, and photo privacy" />

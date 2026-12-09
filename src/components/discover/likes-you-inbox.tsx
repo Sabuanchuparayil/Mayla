@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -91,7 +92,7 @@ export function LikesYouInbox() {
 
       {error ? (
         <p className="mb-3 text-sm text-red-600">
-          {error} <a href="/settings" className="underline">Get credits</a>
+          {error} <Link href="/settings" className="underline">Get credits</Link>
         </p>
       ) : null}
 

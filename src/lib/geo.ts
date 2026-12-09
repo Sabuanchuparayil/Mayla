@@ -1,5 +1,6 @@
 import { Prisma } from '@/generated/prisma/client';
 import { db } from '@/lib/db';
+import { isRamadan } from '@/lib/ramadan';
 
 export type NearbyProfile = {
   userId: string;
@@ -187,6 +188,16 @@ function eligibility(viewerId: string, { excludeSwiped = false }: CandidateOptio
   return Prisma.sql`
     AND p."userId" <> ${viewerId}
     AND p."profilePaused" = false
+    ${
+      isRamadan()
+        ? Prisma.sql`
+    AND p."ramadanMode" <> 'PAUSE'
+    AND (p."ramadanMode" <> 'MARRIAGE_ONLY'
+         OR COALESCE((SELECT v."relationshipGoal"::text FROM profiles v WHERE v."userId" = ${viewerId}), '') IN ('MARRIAGE', 'LIFE_PARTNER'))
+    AND (p."relationshipGoal"::text IN ('MARRIAGE', 'LIFE_PARTNER')
+         OR COALESCE((SELECT v."ramadanMode"::text FROM profiles v WHERE v."userId" = ${viewerId}), 'OFF') <> 'MARRIAGE_ONLY')`
+        : Prisma.empty
+    }
     AND EXISTS (
       SELECT 1 FROM users u
       WHERE u.id = p."userId" AND u."onboardingCompleted" = true AND u.verified = true AND u."suspendedAt" IS NULL

@@ -10,6 +10,7 @@ import { computeProfileCompleteness, getCompletenessHints } from '@/lib/profile/
 import { getUserTier, tierFeatures } from '@/lib/subscription';
 import { resolveBlurredPhotoIndices, sanitizeBlurredPhotoIndices } from '@/lib/photo-privacy';
 import { db } from '@/lib/db';
+import { ramadanAround } from '@/lib/ramadan';
 import { canonicalLanguages } from '@/lib/constants/languages';
 
 function parseJsonArray(value: unknown): string[] {
@@ -90,6 +91,8 @@ export async function PATCH(request: Request) {
       throw new AppError(ErrorCodes.FORBIDDEN, 'Upgrade to Gold for photo privacy controls', 403);
     }
 
+    // Answering the Ramadan prompt, either way, settles it for this Ramadan.
+    const ramadanYear = ramadanAround(new Date(), 30)?.year ?? new Date().getUTCFullYear();
     const existing = await db.profile.findUnique({ where: { userId: user.id } });
     const nextPhotos = body.photos ?? parseJsonArray(existing?.photos);
     const nextBlurred =
@@ -150,6 +153,7 @@ export async function PATCH(request: Request) {
         ...(body.travelModeEnabled !== undefined ? { travelModeEnabled: body.travelModeEnabled } : {}),
         ...(body.travelCity !== undefined ? { travelCity: body.travelCity } : {}),
         ...(body.profilePaused !== undefined ? { profilePaused: body.profilePaused } : {}),
+        ...(body.ramadanMode !== undefined ? { ramadanMode: body.ramadanMode, ramadanChoiceYear: ramadanYear } : {}),
         ...(body.incognitoMode !== undefined ? { incognitoMode: body.incognitoMode } : {}),
         ...(body.ladiesFirstMessaging !== undefined ? { ladiesFirstMessaging: body.ladiesFirstMessaging } : {}),
         ...(body.dreamDates !== undefined ? { dreamDates: body.dreamDates } : {}),

@@ -302,8 +302,8 @@ function Wizard({ userId, defaults }: { userId: string; defaults?: OnboardingDef
                 you just added.
               </li>
               <li>
-                <strong className="text-foreground">Who sees it:</strong> nobody. The selfie is kept
-                in private storage and is never shown on your profile.
+                <strong className="text-foreground">Who sees it:</strong> nobody. The selfie is
+                never shown on your profile, and we delete it as soon as the check finishes.
               </li>
               <li>
                 <strong className="text-foreground">Cost:</strong> free, always.

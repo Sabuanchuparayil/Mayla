@@ -71,6 +71,7 @@ export function DiscoverFeed() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [index, setIndex] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [onBreak, setOnBreak] = useState(false);
   const [error, setError] = useState('');
   const [matchResult, setMatchResult] = useState<MatchResult | null>(null);
   const [swipeLimit, setSwipeLimit] = useState<number | null>(null);
@@ -102,6 +103,7 @@ export function DiscoverFeed() {
     const qs = coords ? `?latitude=${coords.lat}&longitude=${coords.lng}` : '';
     return apiFetch<{
       profiles: Profile[];
+      onRamadanBreak?: boolean;
       swipeLimit: number | null;
       swipesUsedToday: number;
       canSeeAvailability: boolean;
@@ -118,6 +120,7 @@ export function DiscoverFeed() {
         return;
       }
       setProfiles(result.data.profiles);
+      setOnBreak(Boolean(result.data.onRamadanBreak));
       setSwipeLimit(result.data.swipeLimit);
       setSwipesUsed(result.data.swipesUsedToday);
       setCanSeeAvailability(result.data.canSeeAvailability);
@@ -398,7 +401,27 @@ export function DiscoverFeed() {
         </div>
       ) : null}
 
-      {!current ? (
+      {onBreak ? (
+        <Card className="py-12 text-center">
+          <p className="font-[family-name:var(--font-playfair)] text-lg font-semibold text-foreground/70">
+            You&apos;re taking a Ramadan break
+          </p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Your profile is resting and your matches are safe. Mayla picks up again when Ramadan ends — or
+            whenever you like.
+          </p>
+          <Button
+            className="mt-5"
+            variant="outline"
+            onClick={async () => {
+              await apiFetch('/api/users/me/profile', { method: 'PATCH', body: JSON.stringify({ ramadanMode: 'OFF' }) });
+              window.location.reload();
+            }}
+          >
+            Come back early
+          </Button>
+        </Card>
+      ) : !current ? (
         <Card className="py-12 text-center">
           <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-warm-200/50 dark:bg-warm-400/10">
             <HeartIcon className="h-7 w-7 text-muted-foreground/40" />

@@ -6,6 +6,8 @@ import { requireCurrentUser } from '@/lib/auth/guard';
 import { track } from '@/lib/analytics';
 import { db } from '@/lib/db';
 import { verifySelfie } from '@/lib/verification';
+import { deleteObject } from '@/lib/storage';
+import { captureException } from '@/lib/monitoring';
 import { completeReferralForUser } from '@/lib/referral';
 import { admitWaitlistedMenInUserCity } from '@/lib/admission';
 
@@ -32,7 +34,17 @@ export async function POST(request: Request) {
         typeof photo === 'string' && photo.startsWith(`uploads/${user.id}/`),
     );
 
-    const result = await verifySelfie(body.imageKey, ownPhotoKeys);
+    let result;
+    try {
+      result = await verifySelfie(body.imageKey, ownPhotoKeys);
+    } finally {
+      // The selfie exists only to be compared. Keep the outcome, not the face:
+      // it is deleted as soon as the check has run, whatever the result. (A
+      // bucket lifecycle rule on selfies/ is the backstop if this call fails.)
+      await deleteObject(body.imageKey).catch((error) =>
+        captureException(error, { where: 'selfie deletion', userId: user.id }),
+      );
+    }
 
     if (result.verified) {
       await db.user.update({
