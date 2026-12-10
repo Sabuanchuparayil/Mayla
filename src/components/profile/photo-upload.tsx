@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { apiFetch } from '@/lib/api/client';
+import { photoUrl } from '@/lib/photo-url';
 import {
   MAIN_PHOTO_INDEX,
   remapBlurredIndicesAfterRemoval,
@@ -19,16 +20,9 @@ type PhotoUploadProps = {
   max?: number;
 };
 
+/** The grid shows small tiles; the full-size original is never what a tile needs. */
 function resolvePhotoUrl(keyOrUrl: string): string {
-  if (keyOrUrl.startsWith('http') || keyOrUrl.startsWith('blob:') || keyOrUrl.startsWith('data:')) {
-    return keyOrUrl;
-  }
-  const bucket = process.env.NEXT_PUBLIC_AWS_S3_BUCKET;
-  const region = process.env.NEXT_PUBLIC_AWS_REGION ?? 'me-south-1';
-  if (bucket) {
-    return `https://${bucket}.s3.${region}.amazonaws.com/${keyOrUrl}`;
-  }
-  return keyOrUrl;
+  return photoUrl(keyOrUrl, 'thumb');
 }
 
 export function PhotoUpload({

@@ -101,6 +101,10 @@ const expectations = [
   ['/privacy', 200],
   ['/robots.txt', 200],
   ['/socket.io/?EIO=4&transport=polling', 200],
+  // The image route loads sharp (a native module the standalone build has to
+  // carry); with no storage configured a well-formed key is a clean 404, and a
+  // missing sharp would be a 500 instead.
+  ['/img/card/uploads/someone/photos/00000000-0000-0000-0000-000000000000.jpg', 404],
 ];
 for (const [pathname, status] of expectations) {
   const response = await get(pathname);
