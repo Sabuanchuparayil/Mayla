@@ -50,7 +50,7 @@ services:
       timeout: 5s
       retries: 5
 
-  # Nightly pg_dump + mongodump to S3 (me-south-1). Needs BACKUP_BUCKET and AWS
+  # Nightly pg_dump + mongodump to S3 in the UAE region and a second region outside the Gulf. Needs the two buckets and AWS
   # credentials allowed to write there; see docs/RUNBOOK-backups.md.
   backup:
     build: ./ops/backup
@@ -65,7 +65,11 @@ services:
       BACKUP_BUCKET: ${BACKUP_BUCKET:-}
       BACKUP_HEARTBEAT_URL: ${BACKUP_HEARTBEAT_URL:-}
       BACKUP_HOUR_UTC: ${BACKUP_HOUR_UTC:-02}
-      AWS_REGION: ${AWS_REGION:-me-south-1}
+      AWS_REGION: ${AWS_REGION:-me-central-1}
+      BACKUP_COPY_BUCKET: ${BACKUP_COPY_BUCKET:-}
+      BACKUP_COPY_REGION: ${BACKUP_COPY_REGION:-}
+      BACKUP_KMS_KEY_ID: ${BACKUP_KMS_KEY_ID:-}
+      BACKUP_COPY_KMS_KEY_ID: ${BACKUP_COPY_KMS_KEY_ID:-}
       AWS_ACCESS_KEY_ID: ${BACKUP_AWS_ACCESS_KEY_ID:-}
       AWS_SECRET_ACCESS_KEY: ${BACKUP_AWS_SECRET_ACCESS_KEY:-}
 

@@ -1,7 +1,7 @@
 import { S3Client } from '@aws-sdk/client-s3';
 import { RekognitionClient } from '@aws-sdk/client-rekognition';
 
-const region = process.env.AWS_REGION ?? 'me-south-1';
+const region = process.env.AWS_REGION ?? 'me-central-1';
 
 function awsConfig() {
   return {

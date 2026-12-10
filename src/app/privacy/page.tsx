@@ -34,10 +34,18 @@ export default function PrivacyPage() {
       <section>
         <h2>Where it is kept</h2>
         <p>
-          Photos are stored in Amazon S3 in Bahrain (me-south-1), inside the Gulf region. The
-          database and chat storage run on our own servers. Messages are protected in transit
-          and at rest on our servers, but they are <strong>not</strong> end-to-end encrypted: we can
-          read them if we must investigate a report.
+          Photos are stored in Amazon S3 in the United Arab Emirates (AWS Middle East – UAE
+          region), so your data stays in the Gulf. The database and chat storage run on our own
+          servers. Messages are protected in transit and at rest on our servers, but they are{' '}
+          <strong>not</strong> end-to-end encrypted: we can read them if we must investigate a
+          report.
+        </p>
+        <p>
+          Encrypted backups of our database are also kept in a second Amazon region outside the
+          Gulf, so that a regional outage or disaster cannot take your data with it. Those copies
+          are a transfer of your personal data to another country, made under contract with our
+          provider and protected with encryption keys we control; they are used only to restore
+          the service, and they expire after 30 days.
         </p>
       </section>
 

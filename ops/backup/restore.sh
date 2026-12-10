@@ -11,7 +11,7 @@ TARGET="${TARGET%%\?*}"
 
 if [ ! -f "$SRC" ]; then
   : "${BACKUP_BUCKET:?BACKUP_BUCKET is required to fetch $SRC}"
-  aws s3 cp "s3://$BACKUP_BUCKET/$SRC" /tmp/restore.dump --region "${AWS_REGION:-me-south-1}" --only-show-errors
+  aws s3 cp "s3://$BACKUP_BUCKET/$SRC" /tmp/restore.dump --region "${AWS_REGION:-me-central-1}" --only-show-errors
   SRC=/tmp/restore.dump
 fi
 

@@ -29,7 +29,7 @@ See the private deployment notes for hostnames, IPs and credentials.
 - **Authentication:** JWT (`jose`) — access tokens (15 min) + refresh tokens (30 days)
 - **OTP:** Redis-backed, 6-digit, 5-minute TTL (fixed `123456` in development only)
 - **Validation:** Zod
-- **File Upload:** AWS S3 (Bahrain region `me-south-1`)
+- **File Upload:** AWS S3 (UAE region `me-central-1`; backups are also copied to a second region outside the Gulf — see `docs/RUNBOOK-backups.md`)
 - **Face Verification:** AWS Rekognition (`MOCK_VERIFICATION=true` in dev)
 - **Payments:** Stripe (test mode)
 
