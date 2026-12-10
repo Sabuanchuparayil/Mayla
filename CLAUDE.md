@@ -91,10 +91,11 @@ mayla/
 
 ## Build & Deploy
 
-- Multi-stage Docker: deps → builder → runner
+- Multi-stage Docker: deps → builder → migrate → runner. The runner holds only Next's `output: 'standalone'` folder, `dist/server.cjs` (esbuild bundle of `server.ts` + `src/`, built by `npm run build:server`) and the Prisma CLI under `/opt/migrate` — no tsx, TypeScript, source tree or repo `node_modules`
 - Dummy env vars during build (no DB connections at build time)
 - `npx prisma generate` during build
-- `CMD ["sh", "-c", "npx prisma migrate deploy && exec npx tsx server.ts"]` — migrations run at container start
+- `CMD` runs `prisma migrate deploy` from `/opt/migrate`, then `node server.cjs` — migrations run at container start
+- Next's tracer copies only files the route handlers reached, so most packages in the standalone `node_modules` are partial (`ioredis`, `dotenv` hold only a package.json). `build:server` therefore keeps just `next`, `mongoose` (must be a single shared copy) and `sharp` external, bundles everything else, and fails the build if an external cannot be resolved. `npm run test:smoke:prod` boots that exact layout
 - `GET /api/health` probes Postgres, Redis and MongoDB for the platform healthcheck
 - All API routes: `export const dynamic = 'force-dynamic'`
 - Docker network: `coolify` — app joins this network for internal DB hostnames
@@ -129,7 +130,7 @@ Both are inert unless set, so a deploy without them behaves exactly as before.
 2. **Lazy DB clients** — Proxy for Prisma, `lazyConnect` for Redis, function call for MongoDB.
 3. **All API routes** must include `export const dynamic = 'force-dynamic'` as the first line.
 4. **Cookies:** `secure: false` during HTTP testing; `secure: true` in production HTTPS.
-5. **Server uses `tsx`** — no separate tsc step for `server.ts`.
+5. **Server uses `tsx` in development** (`npm run dev`) and an esbuild bundle in production (`npm run build:server`) — no separate tsc step for `server.ts` either way.
 6. **No predictable OTP in production** — the fixed `123456` code is returned only when `NODE_ENV !== 'production'`; there is no override switch.
 
 See also `@AGENTS.md` for Next.js version-specific notes.

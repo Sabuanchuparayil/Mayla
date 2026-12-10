@@ -1,6 +1,8 @@
 import 'dotenv/config';
 
+import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'http';
+import path from 'node:path';
 import next from 'next';
 import mongoose from 'mongoose';
 import { Server as SocketIOServer } from 'socket.io';
@@ -37,6 +39,15 @@ if (!dev) {
     console.error('[FATAL] MOCK_VERIFICATION=true is not allowed in production. Refusing to start.');
     process.exit(1);
   }
+}
+
+// The production image holds a standalone build (see next.config.ts), which has
+// no next.config.ts to load. Its resolved configuration was written next to the
+// build; hand it to Next the way Next's own generated standalone server does.
+const requiredServerFiles = path.join(process.cwd(), '.next', 'required-server-files.json');
+if (!dev && existsSync(requiredServerFiles) && !process.env.__NEXT_PRIVATE_STANDALONE_CONFIG) {
+  const { config } = JSON.parse(readFileSync(requiredServerFiles, 'utf8')) as { config: unknown };
+  process.env.__NEXT_PRIVATE_STANDALONE_CONFIG = JSON.stringify(config);
 }
 
 const app = next({ dev, hostname, port });

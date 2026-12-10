@@ -64,6 +64,15 @@ jobs:
       - name: Build
         run: npm run build
 
+      # The image runs a bundled server beside Next's standalone output. Boot
+      # that exact layout (no tsx, no src/, no repo node_modules) before the dev
+      # smoke test below, which starts from a clean .next and would delete it.
+      - name: Bundle server
+        run: npm run build:server
+
+      - name: Production bundle smoke test
+        run: npm run test:smoke:prod
+
       # Boots the documented dev command and requires /api/health to answer.
       # Catches startup-only crashes (e.g. a fake AsyncLocalStorage from
       # importing next/server before Next prepares) that build and lint miss.
