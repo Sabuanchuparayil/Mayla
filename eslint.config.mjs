@@ -22,6 +22,12 @@ const eslintConfig = defineConfig([
     rules: { 'no-console': 'off' },
   },
   {
+    // Tests read untyped JSON out of API responses; typing every envelope would
+    // restate the routes' own types for no gain.
+    files: ['tests/**'],
+    rules: { '@typescript-eslint/no-explicit-any': 'off' },
+  },
+  {
     // Importing next/server outside the routing layer breaks the custom server:
     // it loads before Next prepares, so Next caches a fake AsyncLocalStorage
     // and every request throws an invariant. Shared libs return a plain

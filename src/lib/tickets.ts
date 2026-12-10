@@ -39,15 +39,22 @@ async function lockEvent(tx: Tx, eventId: string) {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`event:${eventId}`}))`;
 }
 
-async function seatsTaken(tx: Pick<Tx, 'ticket' | 'eventOrder'>, eventId: string): Promise<number> {
-  const [tickets, held] = await Promise.all([
-    tx.ticket.count({ where: { eventId, status: { in: ['VALID', 'CHECKED_IN'] } } }),
-    tx.eventOrder.aggregate({
-      where: { eventId, status: 'PENDING', createdAt: { gt: new Date(Date.now() - HOLD_MS) } },
-      _sum: { quantity: true },
-    }),
-  ]);
-  return tickets + (held._sum.quantity ?? 0);
+/**
+ * Seats gone: issued tickets plus the seats pending orders are holding. This is
+ * one statement on purpose. As two queries (tickets, then pending orders) a
+ * confirmation landing between them — the order flips to PAID and its tickets
+ * appear in the same commit — is missed by both, the seat looks free, and the
+ * last place is sold twice.
+ */
+async function seatsTaken(tx: Pick<Tx, '$queryRaw'>, eventId: string): Promise<number> {
+  const heldSince = new Date(Date.now() - HOLD_MS);
+  const [row] = await tx.$queryRaw<{ taken: bigint }[]>`
+    SELECT (
+      (SELECT count(*) FROM tickets WHERE "eventId" = ${eventId} AND status IN ('VALID', 'CHECKED_IN'))
+      + (SELECT COALESCE(sum(quantity), 0) FROM event_orders
+          WHERE "eventId" = ${eventId} AND status = 'PENDING' AND "createdAt" > ${heldSince})
+    )::bigint AS taken`;
+  return Number(row?.taken ?? 0);
 }
 
 async function assertSeats(tx: Tx, eventId: string, maxAttendees: number | null, wanted: number) {

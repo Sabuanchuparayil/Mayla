@@ -21,6 +21,8 @@
     "infra:setup-cli": "bash scripts/infra/setup-cli.sh",
     "infra:verify": "bash scripts/infra/verify.sh",
     "infra:fix-prod-env": "bash scripts/infra/fix-prod-env.sh",
+    "test": "vitest run",
+    "test:watch": "vitest",
     "test:flows": "bash scripts/curl-user-flows.sh",
     "test:smoke": "node scripts/smoke-dev-server.mjs",
     "type-check": "tsc --noEmit"
@@ -64,7 +66,7 @@
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
     "@types/bcryptjs": "^2.4.6",
-    "@types/node": "^20",
+    "@types/node": "^22.20.7",
     "@types/pg": "^8.20.0",
     "@types/react": "^19",
     "@types/react-dom": "^19",
@@ -74,6 +76,7 @@
     "eslint-config-next": "16.2.6",
     "prettier": "^3.8.3",
     "tailwindcss": "^4",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "^5.1.2"
   }
 }

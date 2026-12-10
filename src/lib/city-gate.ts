@@ -86,10 +86,20 @@ export async function evaluateCityGate(
 
   const verifiedWomen = await verifiedWomenInCity(normalizedCity);
 
+  // A place is the number of people who joined before you. Someone resubmitting
+  // already has a place, so only entries older than theirs count — counting
+  // everyone else would put a man behind people who queued after him.
+  const mine = await db.waitlistEntry.findUnique({
+    where: { userId },
+    select: { createdAt: true, city: true },
+  });
   const ahead = await db.waitlistEntry.count({
     where: {
       city: { equals: normalizedCity, mode: 'insensitive' },
       userId: { not: userId },
+      ...(mine && mine.city.toLowerCase() === normalizedCity.toLowerCase()
+        ? { createdAt: { lt: mine.createdAt } }
+        : {}),
     },
   });
 

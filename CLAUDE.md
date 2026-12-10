@@ -116,6 +116,13 @@ Both are inert unless set, so a deploy without them behaves exactly as before.
 - **Tickets:** paid events hold seats with a pending order (30 min), tickets are issued only by the signed webhook, door check-in is a conditional update on the ticket code.
 - Women stay free on messaging; verification is never charged.
 
+## Tests
+
+- `npm test` (Vitest) runs unit tests and integration tests against a **real PostGIS and Redis**; CI provides both as service containers.
+- Point `DATABASE_URL` at a database whose name ends in `_test` (the suite refuses anything else) and run `npx prisma migrate deploy` against it first. Tests create their own users and delete them afterwards.
+- Route handlers are called directly with a Bearer token, since `cookies()` only exists inside a Next request.
+- Concurrency tests (last seat, duplicate webhooks, simultaneous spends) only fail under load, so if one looks flaky, run it repeatedly under CPU load rather than rerunning until green.
+
 ## Critical Rules
 
 1. **Database is PostGIS** — use `postgis/postgis:17-3.5-alpine`. Geo uses PostGIS functions.
