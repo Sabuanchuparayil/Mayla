@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { db } from '@/lib/db';
 import { POST as signup } from '@/app/api/auth/signup/route';
@@ -15,7 +16,7 @@ afterAll(cleanup);
 let ipCounter = 0;
 const runOctet = Math.floor(Math.random() * 200) + 20;
 const fromNewIp = () => ({ 'x-forwarded-for': `10.${runOctet}.${Math.floor(++ipCounter / 250)}.${ipCounter % 250}` });
-const password = 'Str0ng!Passw0rd';
+const password = `Aa1!${randomBytes(12).toString('base64url')}`;
 
 describe('signup and login', () => {
   const email = `signup-${Date.now()}${EMAIL_SUFFIX}`;
