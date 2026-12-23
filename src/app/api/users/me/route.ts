@@ -12,7 +12,13 @@ import { clearAuthCookies, getRefreshTokenFromCookies } from '@/lib/auth/cookies
 import { revokeRefreshToken } from '@/lib/auth/session';
 import { verifyRefreshToken } from '@/lib/auth/jwt';
 import { applyReferralCode } from '@/lib/referral';
-import { evaluateCityGate, minVerifiedWomenPerCity, type CityGateResult } from '@/lib/city-gate';
+import {
+  evaluateCityGate,
+  isCityGatedGender,
+  lockCityGate,
+  minVerifiedWomenPerCity,
+  type CityGateResult,
+} from '@/lib/city-gate';
 import { admitUsers, admitWaitlistedMenInUserCity, type AdmissionContext } from '@/lib/admission';
 import { track } from '@/lib/analytics';
 import { eraseUserData } from '@/lib/account-deletion';
@@ -107,9 +113,9 @@ export async function PUT(request: Request) {
 
     const body = parseBody(onboardingProfileSchema, raw);
 
-    // Men are only admitted to a city once it has enough verified women. The gate
-    // is off unless CITY_GATE_MIN_WOMEN is set.
-    if (minVerifiedWomenPerCity() > 0 && body.gender === 'MALE' && !body.city?.trim()) {
+    // Anyone who is not a woman is only admitted to a city once it has enough
+    // verified women. The gate is off unless CITY_GATE_MIN_WOMEN is set.
+    if (minVerifiedWomenPerCity() > 0 && isCityGatedGender(body.gender) && !body.city?.trim()) {
       throw new AppError(
         ErrorCodes.VALIDATION_ERROR,
         'Choose your city so we can keep the local balance right',
@@ -118,18 +124,11 @@ export async function PUT(request: Request) {
       );
     }
 
-    // Someone already in the app is never sent back to the queue — not by
-    // re-submitting the form, not by the threshold being raised later.
-    const cityGate: CityGateResult = currentUser.onboardingCompleted
-      ? { allowed: true }
-      : await evaluateCityGate(body.city, body.gender, currentUser.id);
-
     const user = await db.user.update({
       where: { id: currentUser.id },
       data: {
         name: body.name,
         avatarUrl: body.avatarUrl ?? null,
-        onboardingCompleted: cityGate.allowed,
       },
     });
 
@@ -182,6 +181,37 @@ export async function PUT(request: Request) {
       },
     });
 
+    // Someone already in the app is never sent back to the queue — not by
+    // re-submitting the form, not by the threshold being raised later.
+    // Seat checks and admission share a city lock so two people cannot both
+    // take the last place.
+    const cityGate: CityGateResult = await db.$transaction(async (tx) => {
+      const fresh = await tx.user.findUniqueOrThrow({
+        where: { id: user.id },
+        select: { onboardingCompleted: true },
+      });
+      if (fresh.onboardingCompleted) return { allowed: true };
+
+      const gated = minVerifiedWomenPerCity() > 0 && isCityGatedGender(body.gender);
+      if (gated && body.city?.trim()) await lockCityGate(tx, body.city);
+
+      const result = await evaluateCityGate(body.city, body.gender, user.id, tx);
+      if (!result.allowed) {
+        await tx.user.update({
+          where: { id: user.id },
+          data: { onboardingCompleted: false },
+        });
+        return result;
+      }
+
+      await tx.user.update({
+        where: { id: user.id },
+        data: { onboardingCompleted: true },
+      });
+      await tx.waitlistEntry.deleteMany({ where: { userId: user.id } });
+      return result;
+    });
+
     if (!cityGate.allowed) {
       // The profile is saved so nothing is lost; the user just stays out of
       // discovery until the city's ratio supports another man.
@@ -202,7 +232,8 @@ export async function PUT(request: Request) {
       }
 
       track(user.id, 'waitlisted', { city: cityGate.city, position: cityGate.position, referralCode: body.referralCode });
-      return apiSuccess({ user: toSafeUser(user), waitlist: cityGate }, { status: 202 });
+      const waitlisted = await db.user.findUniqueOrThrow({ where: { id: user.id } });
+      return apiSuccess({ user: toSafeUser(waitlisted), waitlist: cityGate }, { status: 202 });
     }
 
     // The same steps a swept-in man gets, so finishing the form and being let
@@ -225,7 +256,8 @@ export async function PUT(request: Request) {
       await admitWaitlistedMenInUserCity(user.id);
     }
 
-    return apiSuccess({ user: toSafeUser(user) });
+    const admitted = await db.user.findUniqueOrThrow({ where: { id: user.id } });
+    return apiSuccess({ user: toSafeUser(admitted) });
   } catch (error) {
     return handleApiError(error);
   }

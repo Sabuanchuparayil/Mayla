@@ -74,6 +74,15 @@ describe('signature verification', () => {
     expect(res.status).toBe(200);
     expect(await getUserTier(user.id)).toBe('GOLD');
   });
+
+  it('does not upgrade from an unpaid checkout session', async () => {
+    const res = await deliver({
+      type: 'checkout.session.completed',
+      object: { id: 'cs_unpaid_sub', metadata: { userId: user.id, tier: 'GOLD' }, payment_status: 'unpaid' },
+    });
+    expect(res.status).toBe(200);
+    expect((await subscriptionOf(user.id))?.tier).toBe('FREE');
+  });
 });
 
 describe('idempotency and ordering', () => {
@@ -185,6 +194,24 @@ describe('one-off purchases', () => {
     await deliver({
       type: 'checkout.session.completed',
       object: { id: `cs_unpaid_${user.id}`, metadata: { kind: 'credit_pack', userId: user.id, sku: 'NOTE_5' }, payment_status: 'unpaid' },
+    });
+    expect((await getBalances(user.id)).NOTE).toBe(0);
+  });
+
+  it('takes pack credits back when the charge is refunded', async () => {
+    const user = await makeUser();
+    const session = {
+      id: `cs_pack_refund_${user.id}`,
+      metadata: { kind: 'credit_pack', userId: user.id, sku: 'NOTE_5', market: 'AE' },
+      payment_status: 'paid',
+      payment_intent: `pi_pack_${user.id}`,
+    };
+    await deliver({ type: 'checkout.session.completed', object: session });
+    expect((await getBalances(user.id)).NOTE).toBe(5);
+
+    await deliver({
+      type: 'charge.refunded',
+      object: { id: `ch_${user.id}`, refunded: true, payment_intent: `pi_pack_${user.id}` },
     });
     expect((await getBalances(user.id)).NOTE).toBe(0);
   });

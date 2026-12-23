@@ -1,7 +1,9 @@
 export const dynamic = 'force-dynamic';
 
+import { z } from 'zod';
 import { handleApiError, AppError, ErrorCodes } from '@/lib/api/errors';
 import { apiSuccess } from '@/lib/api/response';
+import { parseBody } from '@/lib/api/validate';
 import { requireCurrentUser } from '@/lib/auth/guard';
 import { track } from '@/lib/analytics';
 import { db } from '@/lib/db';
@@ -11,16 +13,21 @@ import { captureException } from '@/lib/monitoring';
 import { completeReferralForUser } from '@/lib/referral';
 import { admitWaitlistedMenInUserCity } from '@/lib/admission';
 
+const selfieSchema = z.object({
+  imageKey: z
+    .string()
+    .regex(
+      /^uploads\/[\w-]+\/selfies\/[\w-]+\.(?:jpe?g|png|webp|gif|heic|heif)$/i,
+      'Invalid image key',
+    ),
+});
+
 export async function POST(request: Request) {
   try {
     const user = await requireCurrentUser(request);
-    const body = (await request.json()) as { imageKey?: string };
+    const body = parseBody(selfieSchema, await request.json());
 
-    if (!body.imageKey) {
-      throw new AppError(ErrorCodes.VALIDATION_ERROR, 'imageKey is required', 400);
-    }
-
-    if (!body.imageKey.startsWith(`uploads/${user.id}/`)) {
+    if (!body.imageKey.startsWith(`uploads/${user.id}/selfies/`)) {
       throw new AppError(ErrorCodes.FORBIDDEN, 'Invalid image key', 403);
     }
 

@@ -1,9 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import sharp from 'sharp';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GET } from '@/app/img/[variant]/[...key]/route';
+import { db } from '@/lib/db';
 import { VariantCache } from '@/lib/image-variants';
 import { isStoredPhotoKey, photoUrl } from '@/lib/photo-url';
+import { cleanup, makeUser, tokenFor } from './helpers';
 
 const store = vi.hoisted(() => ({ objects: new Map<string, Buffer>(), reads: 0, tooLarge: new Set<string>() }));
 
@@ -180,5 +182,47 @@ describe('the in-memory variant cache', () => {
     const cache = new VariantCache(10);
     cache.set('big', Buffer.alloc(50));
     expect(cache.get('big')).toBeUndefined();
+  });
+});
+
+describe('photo privacy on /img', () => {
+  afterAll(cleanup);
+
+  it('serves a blurred locked photo unless the viewer is the owner or a match', async () => {
+    const owner = await makeUser({ gender: 'FEMALE' });
+    const stranger = await makeUser({ gender: 'MALE' });
+    const main = `uploads/${owner.id}/photos/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.jpg`;
+    const locked = `uploads/${owner.id}/photos/bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb.jpg`;
+    await db.profile.update({
+      where: { userId: owner.id },
+      data: { photos: [main, locked], photoBlurUntilMatch: true },
+    });
+    const patterned = await sharp(randomBytes(640 * 480 * 3), {
+      raw: { width: 640, height: 480, channels: 3 },
+    })
+      .jpeg()
+      .toBuffer();
+    store.objects.set(main, patterned);
+    store.objects.set(locked, patterned);
+
+    const ownerRes = await get('card', locked, { authorization: `Bearer ${await tokenFor(owner)}` });
+    const hiddenRes = await get('card', locked);
+    const strangerRes = await get('card', locked, { authorization: `Bearer ${await tokenFor(stranger)}` });
+    expect(ownerRes.status).toBe(200);
+    expect(hiddenRes.status).toBe(200);
+    expect(strangerRes.status).toBe(200);
+    expect(hiddenRes.headers.get('cache-control')).toBe('private, no-store');
+    const clear = Buffer.from(await ownerRes.arrayBuffer());
+    const hidden = Buffer.from(await hiddenRes.arrayBuffer());
+    const strangerView = Buffer.from(await strangerRes.arrayBuffer());
+    expect(hidden.equals(clear)).toBe(false);
+    expect(strangerView.equals(hidden)).toBe(true);
+
+    const [userAId, userBId] = [owner.id, stranger.id].sort();
+    await db.match.create({ data: { userAId: userAId!, userBId: userBId!, status: 'ACCEPTED' } });
+    const matched = Buffer.from(
+      await (await get('card', locked, { authorization: `Bearer ${await tokenFor(stranger)}` })).arrayBuffer(),
+    );
+    expect(matched.equals(clear)).toBe(true);
   });
 });

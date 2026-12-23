@@ -42,3 +42,11 @@ export async function takeFreeNote(userId: string, tier: Tier): Promise<boolean>
   await redis.decr(key);
   return false;
 }
+
+/** Puts a free note back after the like that used it is undone. */
+export async function restoreFreeNote(userId: string): Promise<void> {
+  const redis = await ensureRedisConnected();
+  const key = `notes:free:${userId}:${new Date().toISOString().slice(0, 10)}`;
+  const used = await redis.decr(key);
+  if (used < 0) await redis.set(key, '0', 'EX', 86400);
+}

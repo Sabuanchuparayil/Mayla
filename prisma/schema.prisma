@@ -30,6 +30,7 @@ model User {
   subscription           Subscription?
   creditBalances         CreditBalance[]
   creditLedger           CreditLedger[]
+  creditPackPurchases    CreditPackPurchase[]
   likeReveals            LikeReveal[]
   eventOrders            EventOrder[]
   tickets                Ticket[]
@@ -282,6 +283,23 @@ model CreditLedger {
 
   @@index([userId, createdAt])
   @@map("credit_ledger")
+}
+
+/// A paid credit pack, kept so a Stripe refund can find the grant and reverse it.
+model CreditPackPurchase {
+  id                    String     @id @default(cuid())
+  userId                String
+  user                  User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sku                   String
+  type                  CreditType
+  quantity              Int
+  stripeSessionId       String     @unique
+  stripePaymentIntentId String?    @unique
+  refundedAt            DateTime?
+  createdAt             DateTime   @default(now())
+
+  @@index([userId])
+  @@map("credit_pack_purchases")
 }
 
 /// A blurred like the viewer paid a Reveal credit to see.

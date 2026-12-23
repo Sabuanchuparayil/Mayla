@@ -14,13 +14,19 @@ const MAX_PIXELS = 60_000_000;
  * applied and then all metadata dropped — GPS coordinates in a profile photo's
  * EXIF would otherwise reach every viewer — and nothing is enlarged.
  */
-export async function renderVariant(original: Buffer, variant: PhotoVariant): Promise<Buffer> {
+export async function renderVariant(
+  original: Buffer,
+  variant: PhotoVariant,
+  options: { blur?: boolean } = {},
+): Promise<Buffer> {
   const { width, height, fit, quality } = PHOTO_VARIANTS[variant];
-  return sharp(original, { limitInputPixels: MAX_PIXELS, failOn: 'error' })
+  let image = sharp(original, { limitInputPixels: MAX_PIXELS, failOn: 'error' })
     .rotate()
-    .resize({ width, height, fit, withoutEnlargement: true, position: 'attention' })
-    .webp({ quality })
-    .toBuffer();
+    .resize({ width, height, fit, withoutEnlargement: true, position: 'attention' });
+  // Privacy blur is applied to the pixels, not left as a CSS filter the client
+  // can skip by fetching the same URL.
+  if (options.blur) image = image.blur(32);
+  return image.webp({ quality }).toBuffer();
 }
 
 /** A small in-process cache of finished variants, oldest evicted first. */

@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { db } from '@/lib/db';
 import { activateBoost } from '@/lib/boost';
 import { getBalances, grantCredits, spendCredits } from '@/lib/credits';
-import { recordSwipe } from '@/lib/discover';
+import { recordSwipe, undoLastSwipe } from '@/lib/discover';
 import { getLikesYou, revealLike } from '@/lib/likes-you';
 import { cleanup, makeUser } from './helpers';
 
@@ -87,6 +87,24 @@ describe('notes on a like', () => {
     const [from, a] = [await makeUser(), await makeUser()];
     await recordSwipe(from.id, a.id, 'PASS', 'ignored');
     expect((await db.swipe.findFirstOrThrow({ where: { fromUserId: from.id } })).note).toBeNull();
+  });
+
+  it('stores a paid note again after the like is undone', async () => {
+    const [from, a, b] = [await makeUser(), await makeUser(), await makeUser()];
+    await grantCredits(from.id, 'NOTE', 1, 'test', `u-${from.id}`);
+    await noteTo(from.id, a.id, 'uses the free one');
+    await noteTo(from.id, b.id, 'paid');
+    expect((await getBalances(from.id)).NOTE).toBe(0);
+
+    await undoLastSwipe(from.id, b.id);
+    expect((await getBalances(from.id)).NOTE).toBe(1);
+    expect(await db.swipe.count({ where: { fromUserId: from.id, toUserId: b.id } })).toBe(0);
+
+    await noteTo(from.id, b.id, 'paid again');
+    expect((await db.swipe.findFirstOrThrow({ where: { fromUserId: from.id, toUserId: b.id } })).note).toBe(
+      'paid again',
+    );
+    expect((await getBalances(from.id)).NOTE).toBe(0);
   });
 });
 

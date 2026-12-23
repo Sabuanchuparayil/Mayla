@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { MAX_PROFILE_LANGUAGES, MAX_PREFERRED_LANGUAGES, canonicalLanguages } from '@/lib/constants/languages';
+const genderEnum = z.enum(['MALE', 'FEMALE', 'NON_BINARY', 'OTHER']);
 
 const relationshipGoalEnum = z.enum([
   'MARRIAGE',
@@ -20,7 +21,7 @@ export const profileUpdateSchema = z.object({
   displayName: z.string().min(1).max(100).optional(),
   bio: z.string().max(500).nullable().optional(),
   birthDate: z.string().datetime().nullable().optional(),
-  gender: z.string().max(30).nullable().optional(),
+  gender: genderEnum.nullable().optional(),
   nationality: z.string().max(10).nullable().optional(),
   languages: z.array(z.string().max(50)).max(MAX_PROFILE_LANGUAGES).transform((v) => canonicalLanguages(v)).optional(),
   education: z.string().max(100).nullable().optional(),
@@ -58,7 +59,7 @@ export const onboardingProfileSchema = z.object({
   name: z.string().min(1).max(100),
   avatarUrl: z.string().max(2048).nullable().optional(),
   birthDate: z.string().datetime(),
-  gender: z.string().min(1).max(30),
+  gender: genderEnum,
   // Skippable at signup; filled in later through profile prompts.
   nationality: z.string().min(1).max(10).optional(),
   languages: z.array(z.string().max(50)).max(MAX_PROFILE_LANGUAGES).transform((v) => canonicalLanguages(v)).optional(),

@@ -9,7 +9,7 @@
  * Run after `npm run build && npm run build:server`.
  */
 import { spawn } from 'node:child_process';
-import { cpSync, mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -17,6 +17,16 @@ const PORT = process.env.SMOKE_PORT ?? '3220';
 const BASE = `http://127.0.0.1:${PORT}`;
 const TIMEOUT_MS = 120_000;
 const root = process.cwd();
+const standalone = path.join(root, '.next', 'standalone');
+if (!existsSync(standalone)) {
+  console.error('No standalone build at .next/standalone. Run `npm run build` first.');
+  process.exit(1);
+}
+const leakedEnv = readdirSync(standalone).filter((name) => name === '.env' || name.startsWith('.env.'));
+if (leakedEnv.length > 0) {
+  console.error(`Standalone build still contains env files: ${leakedEnv.join(', ')}`);
+  process.exit(1);
+}
 
 const runner = mkdtempSync(path.join(tmpdir(), 'mayla-runner-'));
 cpSync(path.join(root, '.next', 'standalone'), runner, { recursive: true });

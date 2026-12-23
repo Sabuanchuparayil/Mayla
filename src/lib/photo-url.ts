@@ -3,10 +3,10 @@
  *
  * Profile photos are stored as S3 keys (`uploads/<user>/photos/<id>.jpg`).
  * Anything that shows one asks for a *variant* — a few fixed sizes — through
- * `/img/<variant>/<key>`, instead of loading the multi-megabyte original. The
- * path is the whole cache key (no query string, no cookies), so a CDN in front
- * of the app caches it as it stands; set NEXT_PUBLIC_IMAGE_BASE to that CDN's
- * origin and every image URL is built against it.
+ * `/img/<variant>/<key>`, instead of loading the multi-megabyte original.
+ * Unlocked photos are cached by path alone. Locked gallery photos are served
+ * blurred unless the viewer is the owner or a match, so those responses are
+ * private; set NEXT_PUBLIC_IMAGE_BASE to a CDN origin for the unlocked ones.
  */
 export type PhotoVariant = 'thumb' | 'card' | 'full';
 

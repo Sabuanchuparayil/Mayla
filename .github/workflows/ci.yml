@@ -78,3 +78,11 @@ jobs:
       # importing next/server before Next prepares) that build and lint miss.
       - name: Dev server smoke test
         run: npm run test:smoke
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build production image
+        run: docker build -t mayla:ci .
+

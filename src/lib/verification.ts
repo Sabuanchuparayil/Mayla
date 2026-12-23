@@ -8,9 +8,8 @@ import { rekognitionClient } from '@/lib/s3';
 const SIMILARITY_THRESHOLD = 90;
 
 function isMockMode(): boolean {
-  if (process.env.NODE_ENV === 'production') {
-    return process.env.MOCK_VERIFICATION === 'true';
-  }
+  // Production never mock-verifies, even if a cwd `.env` is loaded after boot.
+  if (process.env.NODE_ENV === 'production') return false;
   return process.env.MOCK_VERIFICATION !== 'false';
 }
 

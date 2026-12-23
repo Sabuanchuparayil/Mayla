@@ -11,7 +11,7 @@ import {
   mockCancel,
 } from '@/lib/subscription';
 import { db } from '@/lib/db';
-import { fulfilPackPurchase, PACK_KIND } from '@/lib/credit-packs';
+import { fulfilPackPurchase, PACK_KIND, recordPackRefund } from '@/lib/credit-packs';
 import { expireOrder, fulfilOrder, recordExternalRefund, TICKET_KIND } from '@/lib/tickets';
 
 function parseTier(tier: string | undefined): 'GOLD' | 'PLATINUM' | null {
@@ -55,6 +55,7 @@ async function handlePurchaseSession(session: StripeObject): Promise<boolean> {
       id: session.id,
       metadata: session.metadata,
       payment_status: session.payment_status,
+      payment_intent: session.payment_intent,
     });
     return true;
   }
@@ -76,6 +77,8 @@ async function handleCheckoutCompleted(session: StripeObject, at: Date) {
   const userId = session.metadata?.userId;
   const tier = parseTier(session.metadata?.tier);
   if (!userId || !tier) return;
+  // Async methods complete Checkout before the money lands.
+  if (session.payment_status !== 'paid') return;
   if (!(await claimSubscriptionEvent({ userId }, at))) return;
 
   const customerId = objectId(session.customer);
@@ -220,7 +223,7 @@ export async function POST(request: Request) {
           await handleCheckoutCompleted(event.data.object as StripeObject, at);
           break;
         case 'checkout.session.async_payment_succeeded':
-          await handlePurchaseSession(event.data.object as StripeObject);
+          await handleCheckoutCompleted(event.data.object as StripeObject, at);
           break;
         case 'checkout.session.expired': {
           const session = event.data.object as StripeObject;
@@ -234,7 +237,10 @@ export async function POST(request: Request) {
           // release the tickets. Partial refunds leave them valid.
           const charge = event.data.object as StripeObject;
           const paymentIntentId = objectId(charge.payment_intent);
-          if (charge.refunded && paymentIntentId) await recordExternalRefund(paymentIntentId);
+          if (charge.refunded && paymentIntentId) {
+            await recordExternalRefund(paymentIntentId);
+            await recordPackRefund(paymentIntentId);
+          }
           break;
         }
         case 'customer.subscription.updated':
