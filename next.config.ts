@@ -13,6 +13,11 @@ const nextConfig: NextConfig = {
   // A self-contained server folder with only the node_modules the app uses,
   // instead of shipping the whole dependency tree into the image.
   output: 'standalone',
+  // Next copies traced files into `.next/standalone`. Local `.env` must never
+  // ship with that folder: production reads secrets from the runtime instead.
+  outputFileTracingExcludes: {
+    '/*': ['.env', '.env.*'],
+  },
   poweredByHeader: false,
   async headers() {
     return [

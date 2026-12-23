@@ -1,4 +1,7 @@
 import { db } from '@/lib/db';
+import type { Prisma } from '@/generated/prisma/client';
+
+type GateDb = Pick<Prisma.TransactionClient, 'profile' | 'waitlistEntry' | '$executeRaw'>;
 
 /**
  * Men are only admitted to a city once it holds enough verified women. The gate
@@ -20,6 +23,11 @@ export function menPerWoman(): number {
   return Number.isFinite(raw) && raw > 0 ? raw : 0;
 }
 
+/** Women are the scarce side the gate is measured against; everyone else is gated. */
+export function isCityGatedGender(gender: string | null | undefined): boolean {
+  return gender !== 'FEMALE';
+}
+
 export type WaitlistStatus = {
   city: string;
   position: number;
@@ -29,9 +37,14 @@ export type CityGateResult =
   | { allowed: true }
   | ({ allowed: false; verifiedWomen: number; threshold: number } & WaitlistStatus);
 
+/** Serialises seat checks and admissions in one city. Held until the transaction ends. */
+export async function lockCityGate(tx: Pick<Prisma.TransactionClient, '$executeRaw'>, city: string) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`city-gate:${city.trim().toLowerCase()}`}))`;
+}
+
 /** The supply the gate is measured against: verified women living in the city. */
-export async function verifiedWomenInCity(city: string): Promise<number> {
-  return db.profile.count({
+export async function verifiedWomenInCity(city: string, client: GateDb = db): Promise<number> {
+  return client.profile.count({
     where: {
       city: { equals: city, mode: 'insensitive' },
       gender: 'FEMALE',
@@ -41,20 +54,20 @@ export async function verifiedWomenInCity(city: string): Promise<number> {
 }
 
 /**
- * How many more men the city can take: null when uncapped, 0 when short of the
- * threshold or full.
+ * How many more gated users the city can take: null when uncapped, 0 when short
+ * of the threshold or full.
  */
-export async function openMaleSeats(city: string): Promise<number | null> {
-  const women = await verifiedWomenInCity(city);
+export async function openMaleSeats(city: string, client: GateDb = db): Promise<number | null> {
+  const women = await verifiedWomenInCity(city, client);
   if (women < minVerifiedWomenPerCity()) return 0;
 
   const ratio = menPerWoman();
   if (ratio === 0) return null;
 
-  const men = await db.profile.count({
+  const men = await client.profile.count({
     where: {
       city: { equals: city, mode: 'insensitive' },
-      gender: 'MALE',
+      gender: { not: 'FEMALE' },
       user: { onboardingCompleted: true, suspendedAt: null },
     },
   });
@@ -70,30 +83,35 @@ export async function evaluateCityGate(
   city: string | null | undefined,
   gender: string | null | undefined,
   userId: string,
+  client: GateDb = db,
 ): Promise<CityGateResult> {
   const threshold = minVerifiedWomenPerCity();
   const normalizedCity = city?.trim();
 
-  // The scarce side, and anyone without a city, is never gated.
-  if (threshold === 0 || gender !== 'MALE' || !normalizedCity) {
+  // Women, and anyone evaluated while the gate is off, are never queued.
+  // A gated gender with no city cannot be judged, so they stay out until they pick one.
+  if (threshold === 0 || !isCityGatedGender(gender)) {
     return { allowed: true };
   }
+  if (!normalizedCity) {
+    return { allowed: false, city: '', verifiedWomen: 0, threshold, position: 1 };
+  }
 
-  const seats = await openMaleSeats(normalizedCity);
+  const seats = await openMaleSeats(normalizedCity, client);
   if (seats === null || seats > 0) {
     return { allowed: true };
   }
 
-  const verifiedWomen = await verifiedWomenInCity(normalizedCity);
+  const verifiedWomen = await verifiedWomenInCity(normalizedCity, client);
 
   // A place is the number of people who joined before you. Someone resubmitting
   // already has a place, so only entries older than theirs count — counting
   // everyone else would put a man behind people who queued after him.
-  const mine = await db.waitlistEntry.findUnique({
+  const mine = await client.waitlistEntry.findUnique({
     where: { userId },
     select: { createdAt: true, city: true },
   });
-  const ahead = await db.waitlistEntry.count({
+  const ahead = await client.waitlistEntry.count({
     where: {
       city: { equals: normalizedCity, mode: 'insensitive' },
       userId: { not: userId },

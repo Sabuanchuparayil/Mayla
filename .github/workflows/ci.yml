@@ -72,9 +72,22 @@ jobs:
 
       - name: Production bundle smoke test
         run: npm run test:smoke:prod
+        env:
+          # /img now looks up photo privacy in Postgres, so the smoke boot
+          # needs the same test database the suite just migrated.
+          DATABASE_URL: postgresql://postgres@localhost:5432/mayla_test
+          REDIS_URL: redis://localhost:6379
 
       # Boots the documented dev command and requires /api/health to answer.
       # Catches startup-only crashes (e.g. a fake AsyncLocalStorage from
       # importing next/server before Next prepares) that build and lint miss.
       - name: Dev server smoke test
         run: npm run test:smoke
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build production image
+        run: docker build -t mayla:ci .
+

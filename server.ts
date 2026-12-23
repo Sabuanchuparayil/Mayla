@@ -1,5 +1,4 @@
-import 'dotenv/config';
-
+import { config as loadEnv } from 'dotenv';
 import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'http';
 import path from 'node:path';
@@ -9,6 +8,13 @@ import { Server as SocketIOServer } from 'socket.io';
 import { createAdapter } from '@socket.io/redis-adapter';
 
 const dev = process.env.NODE_ENV !== 'production';
+
+// Production gets its environment from the runtime (Docker, Coolify, CI).
+// Loading a local `.env` here would pick up Next's standalone copy of a
+// developer's mock flags and refuse to start — or worse, boot with them.
+if (dev) {
+  loadEnv();
+}
 const hostname = process.env.BIND_HOST ?? '0.0.0.0';
 const port = Number(process.env.PORT ?? 3000);
 
@@ -18,7 +24,9 @@ const DUMMY_SECRETS = [
   'change_me_change_me_change_me_32',
 ];
 
-if (!dev) {
+function assertProductionEnv() {
+  if (dev) return;
+
   const jwtSecret = process.env.JWT_SECRET ?? '';
   const jwtRefresh = process.env.JWT_REFRESH_SECRET ?? '';
 
@@ -41,6 +49,8 @@ if (!dev) {
   }
 }
 
+assertProductionEnv();
+
 // The production image holds a standalone build (see next.config.ts), which has
 // no next.config.ts to load. Its resolved configuration was written next to the
 // build; hand it to Next the way Next's own generated standalone server does.
@@ -60,6 +70,9 @@ async function start() {
   // is not available". The shared libs no longer import `next/server` (see
   // src/lib/api/response.ts), and the rest still loads after prepare().
   await app.prepare();
+  // Next's loadEnvConfig can read a cwd `.env` during prepare(), after the
+  // first check. Re-run the production guards against whatever it loaded.
+  assertProductionEnv();
 
   const [
     { registerSocketHandlers },

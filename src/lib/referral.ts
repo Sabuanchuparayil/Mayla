@@ -269,10 +269,13 @@ export async function completeReferralForUser(referredUserId: string) {
   // hand out rewards for an unverified profile.
   if (!referral.referred.verified) return null;
 
-  await db.referral.update({
-    where: { id: referral.id },
+  // Compare-and-swap: verification and admission can both see PENDING. Only the
+  // update that still finds PENDING pays the reward.
+  const { count } = await db.referral.updateMany({
+    where: { id: referral.id, status: 'PENDING' },
     data: { status: 'COMPLETED', completedAt: new Date() },
   });
+  if (count === 0) return null;
 
   await extendSubscription(referredUserId, 'GOLD', REFERRED_REWARD_GOLD_DAYS);
 

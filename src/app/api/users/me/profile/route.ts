@@ -12,6 +12,12 @@ import { resolveBlurredPhotoIndices, sanitizeBlurredPhotoIndices } from '@/lib/p
 import { db } from '@/lib/db';
 import { ramadanAround } from '@/lib/ramadan';
 import { canonicalLanguages } from '@/lib/constants/languages';
+import {
+  evaluateCityGate,
+  isCityGatedGender,
+  lockCityGate,
+  minVerifiedWomenPerCity,
+} from '@/lib/city-gate';
 
 function parseJsonArray(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
@@ -94,6 +100,41 @@ export async function PATCH(request: Request) {
     // Answering the Ramadan prompt, either way, settles it for this Ramadan.
     const ramadanYear = ramadanAround(new Date(), 30)?.year ?? new Date().getUTCFullYear();
     const existing = await db.profile.findUnique({ where: { userId: user.id } });
+
+    const nextGender = body.gender !== undefined ? body.gender : existing?.gender;
+    const nextCity = body.city !== undefined ? body.city : existing?.city;
+    const genderChanged = body.gender !== undefined && body.gender !== existing?.gender;
+    const cityChanged =
+      body.city !== undefined &&
+      (body.city ?? '').trim().toLowerCase() !== (existing?.city ?? '').trim().toLowerCase();
+
+    // After admission, switching to a gated gender or moving city has to pass
+    // the same gate as onboarding. Already-admitted people are not sent back
+    // to the queue for unrelated edits.
+    if (user.onboardingCompleted && minVerifiedWomenPerCity() > 0 && (genderChanged || cityChanged)) {
+      if (isCityGatedGender(nextGender)) {
+        if (!nextCity?.trim()) {
+          throw new AppError(
+            ErrorCodes.VALIDATION_ERROR,
+            'Choose your city so we can keep the local balance right',
+            422,
+            { field: 'city' },
+          );
+        }
+        const gate = await db.$transaction(async (tx) => {
+          await lockCityGate(tx, nextCity);
+          return evaluateCityGate(nextCity, nextGender, user.id, tx);
+        });
+        if (!gate.allowed) {
+          throw new AppError(
+            ErrorCodes.CONFLICT,
+            'This city is not open for your profile yet',
+            409,
+          );
+        }
+      }
+    }
+
     const nextPhotos = body.photos ?? parseJsonArray(existing?.photos);
     const nextBlurred =
       body.blurredPhotoIndices !== undefined

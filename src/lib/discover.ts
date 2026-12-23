@@ -5,8 +5,8 @@ import { AppError, ErrorCodes } from '@/lib/api/errors';
 import { findNearbyProfiles, findUnlocatedCandidates, getEffectiveProfileCoords } from '@/lib/geo';
 import { getSwipeLimit, getUserTier, tierFeatures } from '@/lib/subscription';
 import { ensureRedisConnected } from '@/lib/redis';
-import { spendCredits } from '@/lib/credits';
-import { normalizeNote, takeFreeNote } from '@/lib/notes';
+import { grantCredits, spendCredits } from '@/lib/credits';
+import { normalizeNote, restoreFreeNote, takeFreeNote } from '@/lib/notes';
 import { getUserPreferences } from '@/lib/preferences';
 import {
   computeCompatibility,
@@ -468,12 +468,37 @@ export async function recordSwipe(
     });
     // Editing a note already sent to this person is not a second note.
     if (!existing?.note && !(await takeFreeNote(fromUserId, tier))) {
-      // The credit and the swipe commit together: no credit is lost to a failed
-      // save, and a retry of the same like is not charged twice.
-      await spendCredits(fromUserId, 'NOTE', `note:${fromUserId}:${toUserId}`, { reason: 'note' }, async (tx) => {
-        await saveSwipe(tx);
+      // Each paid note gets its own ledger key so an undo can refund it and a
+      // later like can charge again. A retry of the same in-flight like still
+      // hits the unique swipe and is not charged twice.
+      const priorSpends = await db.creditLedger.count({
+        where: {
+          userId: fromUserId,
+          type: 'NOTE',
+          OR: [
+            { idempotencyKey: `note:${fromUserId}:${toUserId}` },
+            { idempotencyKey: { startsWith: `note:${fromUserId}:${toUserId}:` } },
+          ],
+        },
       });
-      saved = true;
+      const charged = await spendCredits(
+        fromUserId,
+        'NOTE',
+        `note:${fromUserId}:${toUserId}:${priorSpends + 1}`,
+        { reason: 'note' },
+        async (tx) => {
+          await saveSwipe(tx);
+        },
+      );
+      if (charged) {
+        saved = true;
+      } else {
+        const again = await db.swipe.findUnique({
+          where: { fromUserId_toUserId: { fromUserId, toUserId } },
+          select: { id: true },
+        });
+        if (again) saved = true;
+      }
     }
   }
   if (!saved) await saveSwipe(db);
@@ -583,6 +608,32 @@ export async function undoLastSwipe(fromUserId: string, toUserId: string): Promi
 
   await db.swipe.delete({ where: { id: swipe.id } });
   await decrementSwipeCount(fromUserId);
+
+  if (swipe.note) {
+    const spends = await db.creditLedger.findMany({
+      where: {
+        userId: fromUserId,
+        type: 'NOTE',
+        delta: { lt: 0 },
+        OR: [
+          { idempotencyKey: `note:${fromUserId}:${toUserId}` },
+          { idempotencyKey: { startsWith: `note:${fromUserId}:${toUserId}:` } },
+        ],
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    let refunded = false;
+    for (const spend of spends) {
+      const refundKey = `note-refund:${fromUserId}:${toUserId}:${spend.id}`;
+      const already = await db.creditLedger.findUnique({ where: { idempotencyKey: refundKey } });
+      if (!already) {
+        await grantCredits(fromUserId, 'NOTE', 1, 'note-undo', refundKey);
+        refunded = true;
+        break;
+      }
+    }
+    if (!refunded) await restoreFreeNote(fromUserId);
+  }
 
   if (match?.status === 'PENDING') {
     await db.match.delete({ where: { id: match.id } });

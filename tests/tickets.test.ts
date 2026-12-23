@@ -96,6 +96,27 @@ describe('orders', () => {
     expect(await db.ticket.count({ where: { orderId: order.id } })).toBe(1);
   });
 
+  it('does not honour a late payment when the last seat is already gone', async () => {
+    const e = await event({ maxAttendees: 1, priceMinor: 5000, currency: 'aed' });
+    const [a, b] = [await makeUser(), await makeUser()];
+    await startTicketCheckout(a.id, null, e.id, 1);
+    const late = await db.eventOrder.create({
+      data: { eventId: e.id, userId: b.id, quantity: 1, amountMinor: 5000, currency: 'aed', status: 'EXPIRED' },
+    });
+    expect(await fulfilOrder(late.id, 'pi_late_full')).toBe(false);
+    expect(await db.ticket.count({ where: { eventId: e.id } })).toBe(1);
+    expect((await db.eventOrder.findUniqueOrThrow({ where: { id: late.id } })).status).toBe('REFUNDED');
+  });
+
+  it('lets a buyer hold only one pending checkout per event', async () => {
+    const e = await event({ maxAttendees: 10, priceMinor: 5000, currency: 'aed' });
+    const a = await makeUser();
+    await db.eventOrder.create({
+      data: { eventId: e.id, userId: a.id, quantity: 1, amountMinor: 5000, currency: 'aed', status: 'PENDING' },
+    });
+    await expect(startTicketCheckout(a.id, null, e.id, 1)).rejects.toMatchObject({ status: 409 });
+  });
+
   it('will not delete an event that has paid orders', async () => {
     const e = await event({ priceMinor: 5000, currency: 'aed' });
     const a = await makeUser();

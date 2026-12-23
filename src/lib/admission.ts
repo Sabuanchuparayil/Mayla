@@ -5,7 +5,7 @@ import { createAuditLog, AuditActions } from '@/lib/auth/audit';
 import { awardFoundingMember } from '@/lib/founding';
 import { applyReferralCode, completeReferralForUser, ensureReferralCode } from '@/lib/referral';
 import { joinSquadByCode } from '@/lib/squad';
-import { minVerifiedWomenPerCity, openMaleSeats } from '@/lib/city-gate';
+import { lockCityGate, minVerifiedWomenPerCity, openMaleSeats } from '@/lib/city-gate';
 import { ensureRedisConnected } from '@/lib/redis';
 
 export type Admission = {
@@ -155,19 +155,31 @@ export async function admitWaitlistedMenInUserCity(userId: string): Promise<numb
     try {
       // The same capacity the onboarding gate uses, so the two cannot disagree
       // about whether this city is open. Oldest first, as many as it can hold.
-      const seats = await openMaleSeats(city);
-      if (seats === 0) return 0;
+      const waiting = await db.$transaction(async (tx) => {
+        await lockCityGate(tx, city);
+        const seats = await openMaleSeats(city, tx);
+        if (seats === 0) return [];
 
-      const waiting = await db.waitlistEntry.findMany({
-        where: { city: { equals: city, mode: 'insensitive' }, gender: 'MALE' },
-        orderBy: { createdAt: 'asc' },
-        ...(seats === null ? {} : { take: seats }),
-        select: { userId: true },
+        const queued = await tx.waitlistEntry.findMany({
+          where: { city: { equals: city, mode: 'insensitive' }, gender: { not: 'FEMALE' } },
+          orderBy: { createdAt: 'asc' },
+          ...(seats === null ? {} : { take: seats }),
+          select: { userId: true, gender: true },
+        });
+        if (queued.length === 0) return [];
+
+        const ids = queued.map((entry) => entry.userId);
+        await tx.user.updateMany({
+          where: { id: { in: ids } },
+          data: { onboardingCompleted: true },
+        });
+        await tx.waitlistEntry.deleteMany({ where: { userId: { in: ids } } });
+        return queued;
       });
       if (waiting.length === 0) return 0;
 
       await admitUsers(
-        waiting.map((entry) => ({ userId: entry.userId, gender: 'MALE' })),
+        waiting.map((entry) => ({ userId: entry.userId, gender: entry.gender })),
         { origin: 'waitlist-sweep' },
       );
 

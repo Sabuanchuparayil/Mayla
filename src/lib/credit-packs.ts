@@ -1,7 +1,8 @@
 import { randomUUID } from 'crypto';
 import { AppError, ErrorCodes } from '@/lib/api/errors';
 import { getAppBaseUrl } from '@/lib/app-url';
-import { grantCredits } from '@/lib/credits';
+import { clawbackCredits, grantCredits } from '@/lib/credits';
+import { db } from '@/lib/db';
 import {
   checkoutTaxOptions,
   getOrCreateStripeCustomer,
@@ -53,8 +54,20 @@ export async function purchasePack(
  * Checkout Session so the several events Stripe may send for one payment credit
  * it once.
  */
+function paymentIntentId(
+  value: string | { id?: string } | null | undefined,
+): string | null {
+  if (typeof value === 'string') return value;
+  return value?.id ?? null;
+}
+
 export async function fulfilPackPurchase(
-  session: { id?: string; metadata?: Record<string, string | undefined>; payment_status?: string },
+  session: {
+    id?: string;
+    metadata?: Record<string, string | undefined>;
+    payment_status?: string;
+    payment_intent?: string | { id?: string } | null;
+  },
 ): Promise<void> {
   const { userId, sku } = session.metadata ?? {};
   if (session.metadata?.kind !== PACK_KIND || !userId || !sku || !session.id) return;
@@ -63,6 +76,39 @@ export async function fulfilPackPurchase(
   if (session.payment_status !== 'paid') return;
 
   const pack = CREDIT_PACKS[sku as PackSku];
+  const intentId = paymentIntentId(session.payment_intent);
   const granted = await grantCredits(userId, pack.type, pack.quantity, `purchase:${sku}`, `stripe:${session.id}`);
+  await db.creditPackPurchase.upsert({
+    where: { stripeSessionId: session.id },
+    create: {
+      userId,
+      sku,
+      type: pack.type,
+      quantity: pack.quantity,
+      stripeSessionId: session.id,
+      stripePaymentIntentId: intentId,
+    },
+    update: intentId ? { stripePaymentIntentId: intentId } : {},
+  });
   if (granted) track(userId, 'purchase_completed', { kind: 'credit_pack', sku });
+}
+
+/** Takes back a pack's credits after Stripe reports a full refund. */
+export async function recordPackRefund(paymentIntentId: string): Promise<void> {
+  const purchase = await db.creditPackPurchase.findUnique({
+    where: { stripePaymentIntentId: paymentIntentId },
+  });
+  if (!purchase || purchase.refundedAt) return;
+
+  await clawbackCredits(
+    purchase.userId,
+    purchase.type,
+    purchase.quantity,
+    `refund:${purchase.sku}`,
+    `refund-pack:${purchase.stripeSessionId}`,
+  );
+  await db.creditPackPurchase.updateMany({
+    where: { id: purchase.id, refundedAt: null },
+    data: { refundedAt: new Date() },
+  });
 }

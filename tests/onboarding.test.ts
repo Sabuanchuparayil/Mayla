@@ -1,6 +1,7 @@
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { db } from '@/lib/db';
 import { PUT as finishOnboarding } from '@/app/api/users/me/route';
+import { PATCH as patchProfile } from '@/app/api/users/me/profile/route';
 import { admitUsers, admitWaitlistedMenInUserCity } from '@/lib/admission';
 import { evaluateCityGate, getWaitlistStatus } from '@/lib/city-gate';
 import { awardFoundingMember } from '@/lib/founding';
@@ -114,6 +115,45 @@ describe('the city gate', () => {
     expect(noCity.json.error.details).toEqual({ field: 'city' });
   });
 
+  it('gates every gender that is not a woman, including non-binary', async () => {
+    process.env.CITY_GATE_MIN_WOMEN = '1';
+    const city = newCity();
+    const person = await fresh({ gender: 'NON_BINARY' });
+    const res = await submit(person, form({ gender: 'NON_BINARY', city }));
+    expect(res.status).toBe(202);
+    expect((await db.user.findUniqueOrThrow({ where: { id: person.id } })).onboardingCompleted).toBe(false);
+  });
+
+  it('lets only one of two men take the last seat', async () => {
+    process.env.CITY_GATE_MIN_WOMEN = '1';
+    process.env.CITY_GATE_MEN_PER_WOMAN = '1';
+    const city = newCity();
+    await makeUser({ gender: 'FEMALE', city, verified: true });
+    const [a, b] = [await fresh({ gender: 'MALE' }), await fresh({ gender: 'MALE' })];
+
+    const results = await Promise.all([
+      submit(a, form({ gender: 'MALE', city })),
+      submit(b, form({ gender: 'MALE', city })),
+    ]);
+    expect(results.filter((r) => r.status === 200)).toHaveLength(1);
+    expect(results.filter((r) => r.status === 202)).toHaveLength(1);
+  });
+
+  it('refuses a gender or city change that would skip the gate', async () => {
+    process.env.CITY_GATE_MIN_WOMEN = '1';
+    const city = newCity();
+    const woman = await makeUser({ gender: 'FEMALE', city, verified: false });
+    const token = await tokenFor(woman);
+
+    const res = await body<any>(
+      await patchProfile(
+        request('PATCH', '/api/users/me/profile', { token, body: { gender: 'MALE', city } }),
+      ),
+    );
+    expect(res.status).toBe(409);
+    expect((await db.profile.findUniqueOrThrow({ where: { userId: woman.id } })).gender).toBe('FEMALE');
+  });
+
   it('refuses the old single-name signup, which has no city to judge', async () => {
     process.env.CITY_GATE_MIN_WOMEN = '1';
     const res = await submit(await fresh({ gender: 'MALE' }), { name: 'Sneaky' });
@@ -202,6 +242,24 @@ describe('invites', () => {
     expect((await db.referral.findUniqueOrThrow({ where: { referredId: invited.id } })).status).toBe('COMPLETED');
     // Completing again does not pay again.
     expect(await completeReferralForUser(invited.id)).toBeNull();
+  });
+
+  it('pays the referred reward once when completion races', async () => {
+    const referrer = await makeUser();
+    const invited = await makeUser({ verified: true });
+    const code = await ensureReferralCode(referrer.id);
+    await applyReferralCode(invited.id, code);
+
+    const results = await Promise.all([
+      completeReferralForUser(invited.id),
+      completeReferralForUser(invited.id),
+    ]);
+    expect(results.filter(Boolean)).toHaveLength(1);
+    const sub = await db.subscription.findUnique({ where: { userId: invited.id } });
+    expect(sub?.tier).toBe('GOLD');
+    const days = ((sub?.expiresAt?.getTime() ?? 0) - Date.now()) / 864e5;
+    expect(days).toBeGreaterThan(0.5);
+    expect(days).toBeLessThan(1.5);
   });
 
   it('cannot be used on yourself or twice', async () => {

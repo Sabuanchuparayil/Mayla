@@ -79,3 +79,44 @@ export async function spendCredits(
     return true;
   });
 }
+
+/**
+ * Removes up to `quantity` credits after a refund. Never drives the balance
+ * below zero: credits already spent stay spent, and the ledger records what
+ * was actually taken back.
+ */
+export async function clawbackCredits(
+  userId: string,
+  type: CreditType,
+  quantity: number,
+  reason: string,
+  idempotencyKey: string,
+): Promise<boolean> {
+  if (!Number.isInteger(quantity) || quantity <= 0) {
+    throw new AppError(ErrorCodes.VALIDATION_ERROR, 'Quantity must be a positive integer', 422);
+  }
+
+  return db.$transaction(async (tx) => {
+    const existing = await tx.creditLedger.findUnique({ where: { idempotencyKey } });
+    if (existing) return false;
+
+    const row = await tx.creditBalance.findUnique({
+      where: { userId_type: { userId, type } },
+    });
+    const take = Math.min(quantity, row?.balance ?? 0);
+
+    const { count } = await tx.creditLedger.createMany({
+      data: [{ userId, type, delta: -take, reason, idempotencyKey }],
+      skipDuplicates: true,
+    });
+    if (count === 0) return false;
+
+    if (take > 0) {
+      await tx.creditBalance.updateMany({
+        where: { userId, type, balance: { gte: take } },
+        data: { balance: { decrement: take } },
+      });
+    }
+    return true;
+  });
+}

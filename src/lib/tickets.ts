@@ -15,6 +15,9 @@ const MAX_TICKETS_PER_ORDER = 4;
 // Stripe will not let a Checkout Session live shorter than 30 minutes, so a
 // pending order holds its seats for exactly as long as its session can be paid.
 const HOLD_MS = 30 * 60 * 1000;
+// Stripe requires Checkout to live at least 30 minutes; the extra minute covers
+// the round-trip that creates the session after the seats are held.
+const CHECKOUT_TTL_MS = HOLD_MS + 60_000;
 
 function envInt(name: string, fallback: number): number {
   const value = Number(process.env[name]);
@@ -47,7 +50,7 @@ async function lockEvent(tx: Tx, eventId: string) {
  * last place is sold twice.
  */
 async function seatsTaken(tx: Pick<Tx, '$queryRaw'>, eventId: string): Promise<number> {
-  const heldSince = new Date(Date.now() - HOLD_MS);
+  const heldSince = new Date(Date.now() - CHECKOUT_TTL_MS);
   const [row] = await tx.$queryRaw<{ taken: bigint }[]>`
     SELECT (
       (SELECT count(*) FROM tickets WHERE "eventId" = ${eventId} AND status IN ('VALID', 'CHECKED_IN'))
@@ -169,6 +172,18 @@ export async function startTicketCheckout(
 
   const order = await db.$transaction(async (tx) => {
     await lockEvent(tx, eventId);
+    const heldSince = new Date(Date.now() - CHECKOUT_TTL_MS);
+    await tx.eventOrder.updateMany({
+      where: { eventId, userId, status: 'PENDING', createdAt: { lte: heldSince } },
+      data: { status: 'EXPIRED' },
+    });
+    const pending = await tx.eventOrder.findFirst({
+      where: { eventId, userId, status: 'PENDING' },
+      select: { id: true },
+    });
+    if (pending) {
+      throw new AppError(ErrorCodes.CONFLICT, 'You already have a checkout open for this event', 409);
+    }
     await assertSeats(tx, eventId, event.maxAttendees, quantity);
     return tx.eventOrder.create({
       data: {
@@ -202,7 +217,7 @@ export async function startTicketCheckout(
           },
         },
       ],
-      expires_at: Math.floor((Date.now() + HOLD_MS + 60_000) / 1000),
+      expires_at: Math.floor((Date.now() + CHECKOUT_TTL_MS) / 1000),
       success_url: `${appUrl}/events?checkout=success`,
       cancel_url: `${appUrl}/events?checkout=cancelled`,
       metadata: { kind: TICKET_KIND, orderId: order.id, userId },
@@ -228,7 +243,29 @@ export async function startTicketCheckout(
  * but was paid anyway is honoured — the money is already taken.
  */
 export async function fulfilOrder(orderId: string, paymentIntentId: string | null): Promise<boolean> {
-  return db.$transaction(async (tx) => {
+  const existing = await db.eventOrder.findUnique({ where: { id: orderId } });
+  if (!existing) return false;
+
+  const outcome = await db.$transaction(async (tx) => {
+    await lockEvent(tx, existing.eventId);
+    const order = await tx.eventOrder.findUnique({ where: { id: orderId } });
+    if (!order || (order.status !== 'PENDING' && order.status !== 'EXPIRED')) return 'noop' as const;
+
+    // An expired hold no longer counts toward capacity. Honouring a late payment
+    // is only safe when the seats are still free; otherwise the money goes back.
+    if (order.status === 'EXPIRED') {
+      const event = await tx.communityEvent.findUnique({
+        where: { id: order.eventId },
+        select: { maxAttendees: true },
+      });
+      if (
+        event?.maxAttendees != null &&
+        (await seatsTaken(tx, order.eventId)) + order.quantity > event.maxAttendees
+      ) {
+        return 'oversold' as const;
+      }
+    }
+
     const { count } = await tx.eventOrder.updateMany({
       where: { id: orderId, status: { in: ['PENDING', 'EXPIRED'] } },
       data: {
@@ -237,9 +274,8 @@ export async function fulfilOrder(orderId: string, paymentIntentId: string | nul
         ...(paymentIntentId ? { stripePaymentIntentId: paymentIntentId } : {}),
       },
     });
-    if (count === 0) return false;
+    if (count === 0) return 'noop' as const;
 
-    const order = await tx.eventOrder.findUniqueOrThrow({ where: { id: orderId } });
     await tx.ticket.createMany({
       data: Array.from({ length: order.quantity }, () => ({
         eventId: order.eventId,
@@ -250,8 +286,28 @@ export async function fulfilOrder(orderId: string, paymentIntentId: string | nul
       })),
     });
     track(order.userId, 'ticket_purchased', { eventId: order.eventId, quantity: order.quantity });
-    return true;
+    return 'issued' as const;
   });
+
+  if (outcome === 'oversold') {
+    if (paymentIntentId && !shouldMockPayments()) {
+      await getStripe().refunds.create(
+        { payment_intent: paymentIntentId, metadata: { orderId, reason: 'oversold' } },
+        { idempotencyKey: `oversold:${orderId}` },
+      );
+    }
+    await db.eventOrder.updateMany({
+      where: { id: orderId, status: 'EXPIRED' },
+      data: {
+        status: 'REFUNDED',
+        refundedAt: new Date(),
+        ...(paymentIntentId ? { stripePaymentIntentId: paymentIntentId } : {}),
+      },
+    });
+    return false;
+  }
+
+  return outcome === 'issued';
 }
 
 export async function expireOrder(orderId: string): Promise<void> {

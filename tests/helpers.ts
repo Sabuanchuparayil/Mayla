@@ -9,7 +9,7 @@ const run = Math.random().toString(36).slice(2, 8);
 
 export type MakeUserOptions = {
   name?: string;
-  gender?: 'MALE' | 'FEMALE';
+  gender?: 'MALE' | 'FEMALE' | 'NON_BINARY' | 'OTHER';
   city?: string;
   country?: string;
   verified?: boolean;

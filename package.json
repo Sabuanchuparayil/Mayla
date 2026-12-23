@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "tsx watch server.ts",
-    "build": "next build",
+    "build": "next build && node scripts/strip-standalone-env.mjs",
     "build:server": "node scripts/build-server.mjs",
     "start": "tsx server.ts",
     "start:prod": "node dist/server.cjs",
