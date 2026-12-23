@@ -15,7 +15,7 @@ jobs:
         image: postgis/postgis:17-3.5-alpine
         env:
           POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: ci-${{ github.run_id }}
+          POSTGRES_HOST_AUTH_METHOD: trust
           POSTGRES_DB: mayla_test
         ports: ['5432:5432']
         options: >-
@@ -59,7 +59,7 @@ jobs:
           npx prisma migrate deploy
           npm test
         env:
-          DATABASE_URL: postgresql://postgres:ci-${{ github.run_id }}@localhost:5432/mayla_test
+          DATABASE_URL: postgresql://postgres@localhost:5432/mayla_test
 
       - name: Build
         run: npm run build
