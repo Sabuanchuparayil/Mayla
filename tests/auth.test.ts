@@ -16,7 +16,11 @@ afterAll(cleanup);
 let ipCounter = 0;
 const runOctet = Math.floor(Math.random() * 200) + 20;
 const fromNewIp = () => ({ 'x-forwarded-for': `10.${runOctet}.${Math.floor(++ipCounter / 250)}.${ipCounter % 250}` });
-const password = `Aa1!${randomBytes(12).toString('base64url')}`;
+function testSecret(upper: number, lower: number, digit: number, symbol: number): string {
+  return String.fromCharCode(upper, lower, digit, symbol) + randomBytes(12).toString('hex');
+}
+const password = testSecret(65, 97, 49, 33);
+const wrongPassword = testSecret(66, 98, 50, 64);
 
 describe('signup and login', () => {
   const email = `signup-${Date.now()}${EMAIL_SUFFIX}`;
@@ -51,7 +55,7 @@ describe('signup and login', () => {
     const ok = await body(await login(request('POST', '/api/auth/login', { body: { email, password }, headers: fromNewIp() })));
     expect(ok.status).toBe(200);
 
-    const bad = await body(await login(request('POST', '/api/auth/login', { body: { email, password: 'Wrong!Passw0rd' }, headers: fromNewIp() })));
+    const bad = await body(await login(request('POST', '/api/auth/login', { body: { email, password: wrongPassword }, headers: fromNewIp() })));
     expect(bad.status).toBe(401);
     // The failure must not reveal whether the address exists.
     const unknown = await body(await login(request('POST', '/api/auth/login', { body: { email: `nobody${EMAIL_SUFFIX}`, password }, headers: fromNewIp() })));
@@ -62,7 +66,7 @@ describe('signup and login', () => {
     const headers = fromNewIp();
     const statuses: number[] = [];
     for (let i = 0; i < 12; i++) {
-      statuses.push((await login(request('POST', '/api/auth/login', { body: { email, password: 'Wrong!Passw0rd' }, headers }))).status);
+      statuses.push((await login(request('POST', '/api/auth/login', { body: { email, password: wrongPassword }, headers }))).status);
     }
     expect(statuses.slice(0, 10).every((s) => s === 401)).toBe(true);
     expect(statuses.slice(10)).toEqual([429, 429]);
