@@ -1,6 +1,7 @@
 import { db } from '@/lib/db';
 import { getUserTier, tierFeatures } from '@/lib/subscription';
 import { hasReferralReveal } from '@/lib/referral';
+import { spendCredits } from '@/lib/credits';
 import { AppError, ErrorCodes } from '@/lib/api/errors';
 
 function parseJsonArray(value: unknown): string[] {
@@ -16,6 +17,9 @@ export type LikeEntry = {
   canLikeBack: boolean;
   likedAt: string;
   compatibilityHint: string | null;
+  /** Shown only once the like is revealed; a blurred like just says one exists. */
+  note: string | null;
+  hasNote: boolean;
 };
 
 export async function getLikesYou(userId: string): Promise<{
@@ -50,10 +54,20 @@ export async function getLikesYou(userId: string): Promise<{
   });
   const profileMap = new Map(profiles.map((p) => [p.userId, p]));
 
+  const paidReveals = new Set(
+    (
+      await db.likeReveal.findMany({
+        where: { userId, likerId: { in: pending.map((p) => p.fromUserId) } },
+        select: { likerId: true },
+      })
+    ).map((r) => r.likerId),
+  );
+
   const likes: LikeEntry[] = pending.map((s, index) => {
     const p = profileMap.get(s.fromUserId);
     const photos = parseJsonArray(p?.photos);
-    const revealThis = canReveal || (referralReveal && index === 0);
+    const revealThis =
+      canReveal || (referralReveal && index === 0) || paidReveals.has(s.fromUserId);
     return {
       userId: s.fromUserId,
       displayName: revealThis ? (p?.displayName ?? 'Someone') : 'Someone liked you',
@@ -62,6 +76,8 @@ export async function getLikesYou(userId: string): Promise<{
       canLikeBack: revealThis,
       likedAt: s.createdAt.toISOString(),
       compatibilityHint: revealThis ? (p?.city ?? null) : null,
+      note: revealThis ? s.note : null,
+      hasNote: Boolean(s.note),
     };
   });
 
@@ -98,4 +114,26 @@ export async function likeBack(userId: string, targetUserId: string) {
   });
 
   return { matchId: match.id };
+}
+
+/** Spends a Reveal credit to unblur one like. Repeating the same key never charges twice. */
+export async function revealLike(userId: string, likerId: string, idempotencyKey: string) {
+  const like = await db.swipe.findUnique({
+    where: { fromUserId_toUserId: { fromUserId: likerId, toUserId: userId } },
+    select: { action: true },
+  });
+  if (!like || like.action !== 'LIKE') {
+    throw new AppError(ErrorCodes.NOT_FOUND, 'Like not found', 404);
+  }
+
+  const already = await db.likeReveal.findUnique({
+    where: { userId_likerId: { userId, likerId } },
+    select: { id: true },
+  });
+  if (already) return { revealed: true, charged: false };
+
+  const charged = await spendCredits(userId, 'REVEAL', `reveal:${userId}:${idempotencyKey}`, { reason: 'reveal' }, async (tx) => {
+    await tx.likeReveal.createMany({ data: [{ userId, likerId }], skipDuplicates: true });
+  });
+  return { revealed: true, charged };
 }

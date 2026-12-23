@@ -1,8 +1,14 @@
-export type Locale = 'en' | 'tl' | 'ru' | 'es' | 'ar';
+export type Locale = 'en';
 
+/**
+ * The product UI is English-only at launch. Adding a language means adding a full
+ * message table plus RTL handling in one change, so `Locale` stays narrow: the
+ * type makes a half-translated UI impossible.
+ */
 const MESSAGES: Record<Locale, Record<string, string>> = {
   en: {
     discover: 'Discover',
+    likes: 'Likes',
     likesYou: 'Likes You',
     events: 'Events',
     gifts: 'Gifts',
@@ -38,74 +44,6 @@ const MESSAGES: Record<Locale, Record<string, string>> = {
     chatConnecting: 'Connecting…',
     chatLadiesFirst: 'Waiting for her to message first…',
     chatEmptyHint: 'Send the first message to break the ice',
-  },
-  tl: {
-    discover: 'Tuklasin',
-    likesYou: 'Mga Nag-like',
-    events: 'Mga Event',
-    gifts: 'Mga Regalo',
-    dailyPicks: 'Pili ng Araw',
-    pauseProfile: 'I-pause ang profile',
-    incognito: 'Incognito mode',
-    ladiesFirst: 'Babae muna ang magsimula',
-    photoBlur: 'I-blur ang photos hanggang match',
-    blockContacts: 'I-block ang contacts',
-    enablePush: 'I-on ang notifications',
-    translate: 'Isalin',
-    gentleman: 'Gentleman rating',
-    sendGift: 'Magpadala ng regalo',
-    upgradeGold: 'Mag-upgrade sa Gold',
-  },
-  ru: {
-    discover: 'Поиск',
-    likesYou: 'Лайки',
-    events: 'События',
-    gifts: 'Подарки',
-    dailyPicks: 'Выбор дня',
-    pauseProfile: 'Приостановить профиль',
-    incognito: 'Режим инкognito',
-    ladiesFirst: 'Первое сообщение от неё',
-    photoBlur: 'Размыть фото до совпадения',
-    blockContacts: 'Заблокировать контакты',
-    enablePush: 'Включить уведомления',
-    translate: 'Перевести',
-    gentleman: 'Рейтинг джентльмена',
-    sendGift: 'Отправить подарок',
-    upgradeGold: 'Обновить до Gold',
-  },
-  es: {
-    discover: 'Descubrir',
-    likesYou: 'Te dieron like',
-    events: 'Eventos',
-    gifts: 'Regalos',
-    dailyPicks: 'Selección diaria',
-    pauseProfile: 'Pausar perfil',
-    incognito: 'Modo incógnito',
-    ladiesFirst: 'Ella escribe primero',
-    photoBlur: 'Desenfocar fotos hasta match',
-    blockContacts: 'Bloquear contactos',
-    enablePush: 'Activar notificaciones',
-    translate: 'Traducir',
-    gentleman: 'Calificación caballero',
-    sendGift: 'Enviar regalo',
-    upgradeGold: 'Mejorar a Gold',
-  },
-  ar: {
-    discover: 'اكتشف',
-    likesYou: 'من أعجب بك',
-    events: 'فعاليات',
-    gifts: 'هدايا',
-    dailyPicks: 'اختيارات اليوم',
-    pauseProfile: 'إيقاف الملف',
-    incognito: 'وضع التخفي',
-    ladiesFirst: 'السيدة تراسل أولاً',
-    photoBlur: 'إخفاء الصور حتى التطابق',
-    blockContacts: 'حظر جهات الاتصال',
-    enablePush: 'تفعيل الإشعارات',
-    translate: 'ترجم',
-    gentleman: 'تقييم الرجل',
-    sendGift: 'إرسال هدية',
-    upgradeGold: 'ترقية إلى Gold',
   },
 };
 

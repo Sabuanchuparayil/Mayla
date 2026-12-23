@@ -6,7 +6,10 @@ import { parseBody } from '@/lib/api/validate';
 import { requireCurrentUser } from '@/lib/auth/guard';
 import { preferencesUpdateSchema } from '@/lib/validators/profile';
 import {
+  countLanguageMatches,
   getUserPreferences,
+  LANGUAGE_FILTER_MIN_PROFILES,
+  parsePreferences,
   upsertUserPreferences,
   canFilterByGoals,
   maxGoalFiltersForTier,
@@ -54,7 +57,17 @@ export async function PATCH(request: Request) {
     }
 
     const prefs = await upsertUserPreferences(user.id, body);
-    return apiSuccess({ preferences: prefs });
+
+    // A language dealbreaker can quietly empty the feed in a small city; say so
+    // at the moment it is switched on rather than leave the deck looking dead.
+    const saved = parsePreferences(prefs);
+    let languageWarning: { matching: number } | null = null;
+    if (saved.dealbreakers.language === '1' && saved.languages.length > 0) {
+      const matching = await countLanguageMatches(user.id, saved.languages, saved.genderPref);
+      if (matching < LANGUAGE_FILTER_MIN_PROFILES) languageWarning = { matching };
+    }
+
+    return apiSuccess({ preferences: prefs, languageWarning });
   } catch (error) {
     return handleApiError(error);
   }

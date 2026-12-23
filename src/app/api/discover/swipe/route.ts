@@ -7,12 +7,15 @@ import { requireCurrentUser } from '@/lib/auth/guard';
 import { recordSwipe, undoLastSwipe } from '@/lib/discover';
 import { emitToUser } from '@/lib/socket-io';
 import { sendPushToUser } from '@/lib/push';
+import { track } from '@/lib/analytics';
 import { db } from '@/lib/db';
+import { NOTE_MAX_LENGTH } from '@/lib/notes';
 import { z } from 'zod';
 
 const swipeSchema = z.object({
   targetUserId: z.string().min(1),
   action: z.enum(['LIKE', 'PASS']),
+  note: z.string().max(NOTE_MAX_LENGTH).optional(),
 });
 
 export async function POST(request: Request) {
@@ -22,7 +25,7 @@ export async function POST(request: Request) {
 
     let result;
     try {
-      result = await recordSwipe(user.id, body.targetUserId, body.action);
+      result = await recordSwipe(user.id, body.targetUserId, body.action, body.note);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Swipe failed';
       if (msg.includes('Daily swipe limit')) {
@@ -32,6 +35,8 @@ export async function POST(request: Request) {
     }
 
     if (result.matched && result.matchId) {
+      track(user.id, 'match_created', { matchId: result.matchId });
+      track(body.targetUserId, 'match_created', { matchId: result.matchId });
       emitToUser(body.targetUserId, 'match:new', {
         matchId: result.matchId,
         fromUserId: user.id,

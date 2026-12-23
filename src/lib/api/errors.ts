@@ -1,4 +1,5 @@
 import { ZodError } from 'zod';
+import { captureException } from '@/lib/monitoring';
 import { apiError } from './response';
 
 export class AppError extends Error {
@@ -17,6 +18,7 @@ export const ErrorCodes = {
   VALIDATION_ERROR: 'VALIDATION_ERROR',
   UNAUTHORIZED: 'UNAUTHORIZED',
   FORBIDDEN: 'FORBIDDEN',
+  PAYMENT_REQUIRED: 'PAYMENT_REQUIRED',
   NOT_FOUND: 'NOT_FOUND',
   CONFLICT: 'CONFLICT',
   RATE_LIMITED: 'RATE_LIMITED',
@@ -37,6 +39,6 @@ export function handleApiError(error: unknown) {
     );
   }
 
-  console.error('[API Error]', error);
+  captureException(error, { where: 'api' });
   return apiError(ErrorCodes.INTERNAL_ERROR, 'An unexpected error occurred', 500);
 }

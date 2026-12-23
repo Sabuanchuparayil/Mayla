@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -107,7 +107,6 @@ export function AdminDashboard({ initialStats }: { initialStats: { userCount: nu
   const [message, setMessage] = useState('');
 
   const [users, setUsers] = useState<UserRow[]>([]);
-  const [userSearch, setUserSearch] = useState('');
   const [userPage, setUserPage] = useState(1);
   const [userTotal, setUserTotal] = useState(0);
 
@@ -136,9 +135,26 @@ export function AdminDashboard({ initialStats }: { initialStats: { userCount: nu
     }
   }, [tab]);
 
+  // The search box is read at call time, so typing does not refetch; only Search
+  // and paging do.
+  const userSearchRef = useRef('');
+
+  const loadUsers = useCallback(() => {
+    const q = userSearchRef.current ? `&q=${encodeURIComponent(userSearchRef.current)}` : '';
+    apiFetch<{ users: UserRow[]; total: number }>(`/api/admin/users?page=${userPage}${q}`).then((r) => {
+      if (r.success) { setUsers(r.data.users); setUserTotal(r.data.total); }
+    });
+  }, [userPage]);
+
+  const loadAudit = useCallback(() => {
+    apiFetch<{ logs: AuditRow[]; total: number }>(`/api/admin/audit-logs?page=${auditPage}`).then((r) => {
+      if (r.success) { setAuditLogs(r.data.logs); setAuditTotal(r.data.total); }
+    });
+  }, [auditPage]);
+
   useEffect(() => {
     if (tab === 'users') loadUsers();
-  }, [tab, userPage]);
+  }, [tab, loadUsers]);
 
   useEffect(() => {
     if (tab === 'subscriptions') {
@@ -167,25 +183,13 @@ export function AdminDashboard({ initialStats }: { initialStats: { userCount: nu
 
   useEffect(() => {
     if (tab === 'audit') loadAudit();
-  }, [tab, auditPage]);
+  }, [tab, loadAudit]);
 
   useEffect(() => {
     if (tab === 'events') apiFetch<{ events: EventRow[] }>('/api/admin/events').then((r) => { if (r.success) setEvents(r.data.events); });
     if (tab === 'reports') apiFetch<{ reports: ReportRow[] }>('/api/admin/reports').then((r) => { if (r.success) setReports(r.data.reports); });
   }, [tab]);
 
-  function loadUsers() {
-    const q = userSearch ? `&q=${encodeURIComponent(userSearch)}` : '';
-    apiFetch<{ users: UserRow[]; total: number }>(`/api/admin/users?page=${userPage}${q}`).then((r) => {
-      if (r.success) { setUsers(r.data.users); setUserTotal(r.data.total); }
-    });
-  }
-
-  function loadAudit() {
-    apiFetch<{ logs: AuditRow[]; total: number }>(`/api/admin/audit-logs?page=${auditPage}`).then((r) => {
-      if (r.success) { setAuditLogs(r.data.logs); setAuditTotal(r.data.total); }
-    });
-  }
 
   function toast(msg: string) { setMessage(msg); setTimeout(() => setMessage(''), 3000); }
 
@@ -281,7 +285,7 @@ export function AdminDashboard({ initialStats }: { initialStats: { userCount: nu
         <Card>
           <CardHeader title={`Users (${userTotal})`} />
           <div className="mb-4 flex gap-2">
-            <Input placeholder="Search email, name, phone…" value={userSearch} onChange={(e) => setUserSearch(e.target.value)} />
+            <Input placeholder="Search email, name, phone…" onChange={(e) => { userSearchRef.current = e.target.value; }} />
             <Button variant="outline" onClick={() => { setUserPage(1); loadUsers(); }}>Search</Button>
           </div>
           <div className="overflow-x-auto">

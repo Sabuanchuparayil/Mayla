@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import type { z } from 'zod';
 import { AppError, ErrorCodes } from './errors';
 
 export function parseBody<T extends z.ZodType>(schema: T, body: unknown): z.infer<T> {

@@ -1,13 +1,12 @@
 import 'dotenv/config';
 
+import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'http';
+import path from 'node:path';
 import next from 'next';
 import mongoose from 'mongoose';
 import { Server as SocketIOServer } from 'socket.io';
-import { registerSocketHandlers } from './src/socket/handlers';
-import { setSocketServer } from './src/lib/socket-io';
-import { disconnectDb } from './src/lib/db';
-import { redis } from './src/lib/redis';
+import { createAdapter } from '@socket.io/redis-adapter';
 
 const dev = process.env.NODE_ENV !== 'production';
 const hostname = process.env.BIND_HOST ?? '0.0.0.0';
@@ -34,18 +33,50 @@ if (!dev) {
   if (!process.env.VAPID_PUBLIC_KEY || !process.env.VAPID_PRIVATE_KEY) {
     console.warn('[WARN] VAPID keys not set — push notifications will be disabled.');
   }
+  // Fail closed: these switches are for local development only. A production
+  // container that starts with them set is a misconfiguration, not a warning.
   if (process.env.MOCK_VERIFICATION === 'true') {
-    console.warn('[WARN] MOCK_VERIFICATION=true in production — selfie verification is bypassed!');
+    console.error('[FATAL] MOCK_VERIFICATION=true is not allowed in production. Refusing to start.');
+    process.exit(1);
   }
-  if (process.env.OTP_HARDCODED === 'true') {
-    console.warn('[WARN] OTP_HARDCODED=true in production — all OTP codes are predictable!');
-  }
+}
+
+// The production image holds a standalone build (see next.config.ts), which has
+// no next.config.ts to load. Its resolved configuration was written next to the
+// build; hand it to Next the way Next's own generated standalone server does.
+const requiredServerFiles = path.join(process.cwd(), '.next', 'required-server-files.json');
+if (!dev && existsSync(requiredServerFiles) && !process.env.__NEXT_PRIVATE_STANDALONE_CONFIG) {
+  const { config } = JSON.parse(readFileSync(requiredServerFiles, 'utf8')) as { config: unknown };
+  process.env.__NEXT_PRIVATE_STANDALONE_CONFIG = JSON.stringify(config);
 }
 
 const app = next({ dev, hostname, port });
 const handle = app.getRequestHandler();
 
-app.prepare().then(() => {
+async function start() {
+  // Next installs globalThis.AsyncLocalStorage while preparing, and anything
+  // that touches `next/server` before that makes Next cache a fake ALS whose
+  // every use throws "Invariant: AsyncLocalStorage accessed in runtime where it
+  // is not available". The shared libs no longer import `next/server` (see
+  // src/lib/api/response.ts), and the rest still loads after prepare().
+  await app.prepare();
+
+  const [
+    { registerSocketHandlers },
+    { setSocketServer },
+    { disconnectDb },
+    { redis },
+    { flushAnalytics },
+    { flushMonitoring },
+  ] = await Promise.all([
+    import('./src/socket/handlers'),
+    import('./src/lib/socket-io'),
+    import('./src/lib/db'),
+    import('./src/lib/redis'),
+    import('./src/lib/analytics'),
+    import('./src/lib/monitoring'),
+  ]);
+
   const server = createServer((req, res) => {
     handle(req, res);
   });
@@ -57,6 +88,15 @@ app.prepare().then(() => {
     },
     path: '/socket.io',
   });
+
+  // Every replica publishes room events through Redis, so a message sent on one
+  // node reaches a user connected to another. Needed before running two replicas.
+  const adapterPub = redis.duplicate();
+  const adapterSub = redis.duplicate();
+  for (const client of [adapterPub, adapterSub]) {
+    client.on('error', (err) => console.error('[Redis adapter] Error:', err));
+  }
+  io.adapter(createAdapter(adapterPub, adapterSub));
 
   registerSocketHandlers(io);
   setSocketServer(io);
@@ -78,8 +118,11 @@ app.prepare().then(() => {
     console.log('[shutdown] Disconnecting Prisma...');
     await disconnectDb();
 
+    console.log('[shutdown] Flushing analytics and error reports...');
+    await Promise.all([flushAnalytics(), flushMonitoring()]);
+
     console.log('[shutdown] Disconnecting Redis...');
-    await redis.quit();
+    await Promise.all([redis.quit(), adapterPub.quit(), adapterSub.quit()]);
 
     console.log('[shutdown] Disconnecting MongoDB...');
     await mongoose.disconnect();
@@ -90,4 +133,9 @@ app.prepare().then(() => {
 
   process.on('SIGTERM', () => shutdown('SIGTERM'));
   process.on('SIGINT', () => shutdown('SIGINT'));
+}
+
+start().catch((error) => {
+  console.error('[FATAL] Server failed to start:', error);
+  process.exit(1);
 });

@@ -6,6 +6,7 @@ import { parseBody } from '@/lib/api/validate';
 import { requireAdmin } from '@/lib/auth/guard';
 import { db } from '@/lib/db';
 import { z } from 'zod';
+import { admitWaitlistedMenInUserCity } from '@/lib/admission';
 
 const userUpdateSchema = z.object({
   role: z.enum(['USER', 'ADMIN']).optional(),
@@ -93,6 +94,12 @@ export async function PATCH(request: Request, { params }: Params) {
       data,
       select: { id: true, email: true, name: true, role: true, verified: true, onboardingCompleted: true, suspendedAt: true },
     });
+
+    // Verifying a woman here raises her city's count exactly like the selfie
+    // check does, so the queue there moves now rather than on the next submit.
+    if (body.verified === true) {
+      await admitWaitlistedMenInUserCity(id);
+    }
 
     return apiSuccess({ user });
   } catch (error) {

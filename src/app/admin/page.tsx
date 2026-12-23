@@ -6,7 +6,7 @@ import { AdminDashboard } from '@/components/admin/admin-dashboard';
 export default async function AdminPage() {
   const user = await requireServerUser();
   if (user.role !== 'ADMIN') {
-    redirect('/dashboard');
+    redirect('/discover');
   }
 
   const [userCount, matchCount, auditCount, reportCount, swipeCount] = await Promise.all([

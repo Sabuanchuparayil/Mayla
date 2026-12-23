@@ -1,3 +1,4 @@
+import { captureException } from '@/lib/monitoring';
 import { ensureRedisConnected } from '@/lib/redis';
 import { db } from '@/lib/db';
 
@@ -61,7 +62,7 @@ export function scheduleGentlemanScoreRefresh(userId: string): void {
     setTimeout(() => {
       refreshTimers.delete(userId);
       void refreshGentlemanScore(userId).catch((err) => {
-        console.error('[GentlemanScore] refresh failed:', err);
+        captureException(err, { where: 'gentleman-score refresh' });
       });
     }, 2000),
   );

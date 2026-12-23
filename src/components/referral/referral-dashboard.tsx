@@ -15,6 +15,7 @@ type ReferralStats = {
   completed: number;
   pending: number;
   badges: string[];
+  shareNameInInvites: boolean;
   progressToNext: { current: number; target: number } | null;
   nextMilestone: { count: number; badge: string } | null;
   currentMilestone: { badge: string } | null;
@@ -68,6 +69,20 @@ export function ReferralDashboard() {
       return;
     }
     await copyLink();
+  }
+
+  async function toggleShareName(value: boolean) {
+    const result = await apiFetch('/api/users/me', {
+      method: 'PATCH',
+      body: JSON.stringify({ shareNameInInvites: value }),
+    });
+    if (!result.success) return;
+
+    // Refresh so the copied share text matches the new setting.
+    const refreshed = await apiFetch<ReferralStats>('/api/referral/code');
+    if (refreshed.success) {
+      setStats((prev) => (prev ? { ...prev, ...refreshed.data } : prev));
+    }
   }
 
   async function saveCustomCode() {
@@ -157,6 +172,23 @@ export function ReferralDashboard() {
         ) : null}
 
         <div className="rounded-xl border border-card-border p-3">
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="mt-0.5 h-4 w-4 accent-primary"
+              checked={stats.shareNameInInvites}
+              onChange={(e) => void toggleShareName(e.target.checked)}
+            />
+            <span>
+              Show my first name on invite links
+              <span className="mt-1 block text-xs text-muted-foreground">
+                Off by default — a link shared in a group chat will not reveal who invited them.
+              </span>
+            </span>
+          </label>
+        </div>
+
+        <div className="rounded-xl border border-card-border p-3">
           <Label htmlFor="customCode">Customize your code (once)</Label>
           <div className="mt-2 flex gap-2">
             <Input
@@ -173,10 +205,10 @@ export function ReferralDashboard() {
         </div>
 
         <ul className="list-inside list-disc text-xs text-muted-foreground">
-          <li>1 friend → 3 days Gold + Connector badge</li>
-          <li>3 friends → 7 days Gold + Social Butterfly</li>
-          <li>5 friends → 14 days Platinum + Inner Circle</li>
-          <li>10 friends → 30 days Platinum + Mayla Ambassador</li>
+          <li>1 friend → see who liked you + Connector badge + 2 days priority</li>
+          <li>3 friends → Social Butterfly + 7 days priority</li>
+          <li>5 friends → Inner Circle + 30 days priority</li>
+          <li>10 friends → Mayla Ambassador + permanent priority</li>
         </ul>
       </div>
 

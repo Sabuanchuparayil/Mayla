@@ -5,7 +5,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-mayla}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mayla_secret}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
       POSTGRES_DB: ${POSTGRES_DB:-mayla_db}
     ports:
       - "${POSTGRES_PORT:-5432}:5432"
@@ -21,13 +21,13 @@ services:
     image: redis:7
     container_name: mayla_redis
     restart: unless-stopped
-    command: redis-server --requirepass ${REDIS_PASSWORD:-redis_secret} --appendonly yes
+    command: redis-server --requirepass ${REDIS_PASSWORD:?REDIS_PASSWORD is required} --appendonly yes
     ports:
       - "${REDIS_PORT:-6379}:6379"
     volumes:
       - redis_data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-redis_secret}", "ping"]
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:?REDIS_PASSWORD is required}", "ping"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -38,7 +38,7 @@ services:
     restart: unless-stopped
     environment:
       MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER:-mayla}
-      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:-mongo_secret}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:?MONGO_PASSWORD is required}
       MONGO_INITDB_DATABASE: ${MONGO_DB:-mayla_db}
     ports:
       - "${MONGO_PORT:-27017}:27017"
@@ -49,6 +49,29 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+
+  # Nightly pg_dump + mongodump to S3 in the UAE region and a second region outside the Gulf. Needs the two buckets and AWS
+  # credentials allowed to write there; see docs/RUNBOOK-backups.md.
+  backup:
+    build: ./ops/backup
+    container_name: mayla_backup
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-mayla}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-mayla_db}
+      MONGODB_URL: mongodb://${MONGO_USER:-mayla}:${MONGO_PASSWORD:?MONGO_PASSWORD is required}@mongodb:27017/${MONGO_DB:-mayla_db}?authSource=admin
+      BACKUP_BUCKET: ${BACKUP_BUCKET:-}
+      BACKUP_HEARTBEAT_URL: ${BACKUP_HEARTBEAT_URL:-}
+      BACKUP_HOUR_UTC: ${BACKUP_HOUR_UTC:-02}
+      AWS_REGION: ${AWS_REGION:-me-central-1}
+      BACKUP_COPY_BUCKET: ${BACKUP_COPY_BUCKET:-}
+      BACKUP_COPY_REGION: ${BACKUP_COPY_REGION:-}
+      BACKUP_KMS_KEY_ID: ${BACKUP_KMS_KEY_ID:-}
+      BACKUP_COPY_KMS_KEY_ID: ${BACKUP_COPY_KMS_KEY_ID:-}
+      AWS_ACCESS_KEY_ID: ${BACKUP_AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${BACKUP_AWS_SECRET_ACCESS_KEY:-}
 
 volumes:
   postgres_data:

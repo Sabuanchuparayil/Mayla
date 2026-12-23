@@ -1,191 +1,189 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
+import { WaitlistCard } from '@/components/auth/waitlist-card';
+import type { WaitlistStatus } from '@/lib/city-gate';
+import type { OnboardingDefaults } from '@/lib/profile/onboarding-defaults';
+import { INTENT_OPTIONS } from '@/lib/profile/onboarding-intent';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { ChipSelect, SingleSelectChips } from '@/components/ui/chip-select';
-import { PromptPicker, type PersonalityPrompt } from '@/components/ui/prompt-picker';
+import { SingleSelectChips } from '@/components/ui/chip-select';
+import { LanguagePicker } from '@/components/ui/language-picker';
 import { PhotoUpload } from '@/components/profile/photo-upload';
 import { apiFetch } from '@/lib/api/client';
 import { clearStoredInviteCode, readStoredInviteCode, readStoredSquadInvite } from '@/lib/invite-storage';
-import {
-  RELATIONSHIP_GOALS,
-  GENDERS,
-  NATIONALITIES,
-  LANGUAGES,
-  EDUCATION_LEVELS,
-  INDUSTRIES,
-  LIFESTYLE_TAGS,
-  SMOKING_OPTIONS,
-  DRINKING_OPTIONS,
-  EXERCISE_OPTIONS,
-} from '@/lib/constants/profile-options';
+import { GENDERS, NATIONALITIES } from '@/lib/constants/profile-options';
+import { MAX_PROFILE_LANGUAGES, canonicalLanguages } from '@/lib/constants/languages';
 
-const STEPS = [
-  'Basics',
-  'Background',
-  'Work',
-  'Your Goal',
-  'Lifestyle',
-  'Photos',
-  'Personality',
-] as const;
+const STEPS = ['You', 'Intent', 'About you', 'Verify'] as const;
 
 type FormData = {
   name: string;
   birthDate: string;
   gender: string;
+  photos: string[];
+  relationshipGoal: string;
   nationality: string;
   languages: string[];
-  education: string;
-  jobTitle: string;
-  industry: string;
-  relationshipGoal: string;
-  lifestyle: string[];
-  interests: string[];
-  smoking: string;
-  drinking: string;
-  exercise: string;
-  height: string;
-  photos: string[];
-  personalityPrompts: PersonalityPrompt[];
   city: string;
-  referralCode: string;
-  squadCode: string;
 };
 
-export function OnboardingForm({ defaultName }: { defaultName?: string | null }) {
+type Draft = { step: number; form: FormData };
+
+const draftKey = (userId: string) => `mayla:onboarding-draft:v1:${userId}`;
+
+function readDraft(userId: string): Draft | null {
+  try {
+    const raw = localStorage.getItem(draftKey(userId));
+    return raw ? (JSON.parse(raw) as Draft) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The browser's own languages, as stored codes. */
+function browserLanguages(): string[] {
+  return canonicalLanguages(navigator.languages.map((tag) => tag.split('-')[0] ?? ''), MAX_PROFILE_LANGUAGES);
+}
+
+function initialState(userId: string, defaults?: OnboardingDefaults): Draft {
+  const draft = readDraft(userId);
+  if (draft) return draft;
+
+  return {
+    step: 0,
+    form: {
+      name: defaults?.name ?? '',
+      birthDate: defaults?.birthDate ?? '',
+      gender: defaults?.gender ?? '',
+      photos: defaults?.photos ?? [],
+      relationshipGoal: defaults?.relationshipGoal ?? '',
+      nationality: defaults?.nationality ?? '',
+      languages: defaults?.languages?.length ? canonicalLanguages(defaults.languages) : browserLanguages(),
+      city: defaults?.city ?? '',
+    },
+  };
+}
+
+const noopSubscribe = () => () => undefined;
+
+/**
+ * The draft lives in localStorage, which the server cannot see, so the form
+ * renders only once the browser has taken over; that keeps the saved answers
+ * out of the server-rendered HTML instead of fighting hydration.
+ */
+export function OnboardingForm({ userId, defaults }: { userId: string; defaults?: OnboardingDefaults }) {
+  const inBrowser = useSyncExternalStore(noopSubscribe, () => true, () => false);
+  if (!inBrowser) {
+    return (
+      <Card className="h-64 w-full max-w-lg animate-pulse">
+        <span className="sr-only">Loading</span>
+      </Card>
+    );
+  }
+  return <Wizard userId={userId} defaults={defaults} />;
+}
+
+function Wizard({ userId, defaults }: { userId: string; defaults?: OnboardingDefaults }) {
   const router = useRouter();
-  const [step, setStep] = useState(0);
+  const [initial] = useState(() => initialState(userId, defaults));
+  const [step, setStep] = useState(initial.step);
+  const [form, setForm] = useState<FormData>(initial.form);
   const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState<'verify' | 'later' | null>(null);
+  const [waitlist, setWaitlist] = useState<WaitlistStatus | null>(null);
 
-  const [form, setForm] = useState<FormData>({
-    name: defaultName ?? '',
-    birthDate: '',
-    gender: '',
-    nationality: '',
-    languages: [],
-    education: '',
-    jobTitle: '',
-    industry: '',
-    relationshipGoal: '',
-    lifestyle: [],
-    interests: [],
-    smoking: '',
-    drinking: '',
-    exercise: '',
-    height: '',
-    photos: [],
-    personalityPrompts: [],
-    city: '',
-    referralCode: '',
-    squadCode: '',
-  });
-
+  // A refresh or an app switch on a phone must not cost the answers so far.
   useEffect(() => {
-    const stored = readStoredInviteCode();
-    const isSquad = readStoredSquadInvite();
-    if (stored) {
-      setForm((prev) => ({
-        ...prev,
-        referralCode: isSquad ? prev.referralCode : stored,
-        squadCode: isSquad ? stored : prev.squadCode,
-      }));
+    try {
+      localStorage.setItem(draftKey(userId), JSON.stringify({ step, form } satisfies Draft));
+    } catch {
+      // Private mode or a full disk: the form still works, it just won't resume.
     }
-  }, []);
+  }, [userId, step, form]);
 
   function update<K extends keyof FormData>(key: K, value: FormData[K]) {
     setForm((prev) => ({ ...prev, [key]: value }));
   }
 
-  function canProceed(): boolean {
-    switch (step) {
-      case 0:
-        return form.name.trim().length > 0 && form.birthDate.length > 0 && form.gender.length > 0;
-      case 1:
-        return form.nationality.length > 0 && form.languages.length > 0;
-      case 2:
-      case 4:
-      case 5:
-      case 6:
-        return true;
-      case 3:
-        return form.relationshipGoal.length > 0;
-      default:
-        return false;
-    }
-  }
+  const canProceed =
+    step === 0
+      ? form.name.trim().length > 0 && form.birthDate.length > 0 && form.gender.length > 0 && form.photos.length > 0
+      : step === 1
+        ? form.relationshipGoal.length > 0
+        : true;
 
-  async function finish() {
+  async function finish(destination: 'verify' | 'later') {
     setError('');
-    setLoading(true);
+    setLoading(destination);
 
-    const birthDateIso = new Date(form.birthDate).toISOString();
+    // The invite code arrives with the link that brought them here; nobody
+    // types it during signup.
+    const stored = readStoredInviteCode();
+    const isSquad = readStoredSquadInvite();
 
-    const result = await apiFetch<{ user: unknown }>('/api/users/me', {
+    const result = await apiFetch<{ user: unknown; waitlist?: WaitlistStatus }>('/api/users/me', {
       method: 'PUT',
       body: JSON.stringify({
-        name: form.name,
-        birthDate: birthDateIso,
+        name: form.name.trim(),
+        birthDate: new Date(form.birthDate).toISOString(),
         gender: form.gender,
-        nationality: form.nationality,
-        languages: form.languages,
-        education: form.education || undefined,
-        jobTitle: form.jobTitle || undefined,
-        industry: form.industry || undefined,
-        relationshipGoal: form.relationshipGoal,
-        lifestyle: form.lifestyle,
-        interests: form.interests,
-        smoking: form.smoking || undefined,
-        drinking: form.drinking || undefined,
-        exercise: form.exercise || undefined,
-        height: form.height ? Number(form.height) : undefined,
         photos: form.photos,
-        personalityPrompts: form.personalityPrompts.filter((p) => p.answer.trim()),
-        city: form.city || undefined,
-        country: form.nationality.length === 2 && form.nationality !== 'OTHER' ? form.nationality : 'AE',
-        referralCode: form.referralCode || undefined,
-        squadCode: form.squadCode || undefined,
+        relationshipGoal: form.relationshipGoal,
+        nationality: form.nationality || undefined,
+        languages: form.languages.length ? form.languages : undefined,
+        city: form.city.trim() || undefined,
+        country: form.nationality.length === 2 && form.nationality !== 'OTHER' ? form.nationality : undefined,
+        referralCode: stored && !isSquad ? stored : undefined,
+        squadCode: stored && isSquad ? stored : undefined,
       }),
     });
 
-    setLoading(false);
+    setLoading(null);
 
     if (!result.success) {
       setError(result.error.message);
+      // The one field that can be skipped on screen but is required by the
+      // city gate: take them back to it rather than leave them guessing.
+      const details = result.error.details as { field?: string } | undefined;
+      if (details?.field === 'city') setStep(2);
+      return;
+    }
+
+    try {
+      localStorage.removeItem(draftKey(userId));
+    } catch {
+      // Nothing to clean up.
+    }
+
+    if (result.data.waitlist) {
+      setWaitlist(result.data.waitlist);
       return;
     }
 
     clearStoredInviteCode();
-    router.push('/dashboard');
+    router.push(destination === 'verify' ? '/verify/selfie' : '/discover');
     router.refresh();
   }
 
-  const continueLabels = [
-    'Continue',
-    'Continue',
-    'Continue',
-    'Set my goal',
-    'Continue',
-    'Add photos',
-    'Almost done',
-  ] as const;
+  if (waitlist) {
+    return <WaitlistCard {...waitlist} />;
+  }
 
   return (
     <Card className="w-full max-w-lg">
       <CardHeader
         title={`Step ${step + 1} of ${STEPS.length}: ${STEPS[step]}`}
-        description="Build your profile so Mayla can find people who match your intent"
+        description="About a minute. Everything else can wait until you're ready."
       />
 
-      <div className="mb-6 flex gap-1">
-        {STEPS.map((_, i) => (
+      <div className="mb-6 flex gap-1" role="presentation">
+        {STEPS.map((label, i) => (
           <div
-            key={i}
+            key={label}
             className={`h-1 flex-1 rounded-full transition-colors ${
               i <= step ? 'bg-primary' : 'bg-warm-200 dark:bg-warm-400/20'
             }`}
@@ -194,7 +192,7 @@ export function OnboardingForm({ defaultName }: { defaultName?: string | null })
       </div>
 
       {error ? (
-        <div className="mb-4 rounded-xl border border-red-200/50 bg-red-50 px-4 py-3 text-sm text-red-600 dark:bg-red-950/50 dark:text-red-300">
+        <div role="alert" className="mb-4 rounded-xl border border-red-200/50 bg-red-50 px-4 py-3 text-sm text-red-600 dark:bg-red-950/50 dark:text-red-300">
           {error}
         </div>
       ) : null}
@@ -203,10 +201,24 @@ export function OnboardingForm({ defaultName }: { defaultName?: string | null })
         {step === 0 ? (
           <>
             <div>
-              <Label htmlFor="name">Display name</Label>
+              <Label>Your photo</Label>
+              <p className="mb-2 text-xs text-muted-foreground">
+                A clear, recent photo of your face — it&apos;s what verification matches you to.
+              </p>
+              <PhotoUpload
+                photos={form.photos}
+                blurredPhotoIndices={[]}
+                canControlBlur={false}
+                onChange={(photos) => update('photos', photos)}
+                onBlurIndicesChange={() => undefined}
+              />
+            </div>
+            <div>
+              <Label htmlFor="name">First name</Label>
               <Input
                 id="name"
                 required
+                autoComplete="given-name"
                 placeholder="How should others see you?"
                 value={form.name}
                 onChange={(e) => update('name', e.target.value)}
@@ -218,6 +230,7 @@ export function OnboardingForm({ defaultName }: { defaultName?: string | null })
                 id="birthDate"
                 type="date"
                 required
+                autoComplete="bday"
                 value={form.birthDate}
                 onChange={(e) => update('birthDate', e.target.value)}
               />
@@ -230,23 +243,25 @@ export function OnboardingForm({ defaultName }: { defaultName?: string | null })
                 onChange={(v) => update('gender', v)}
               />
             </div>
-            <div>
-              <Label htmlFor="referralCode">Got an invite code? (optional)</Label>
-              <Input
-                id="referralCode"
-                placeholder="SARA7K2M"
-                value={form.referralCode}
-                onChange={(e) => update('referralCode', e.target.value.toUpperCase())}
-              />
-              <p className="mt-1 text-xs text-muted-foreground">
-                From a friend who invited you — unlocks a free Gold day when you finish.
-              </p>
-            </div>
           </>
         ) : null}
 
         {step === 1 ? (
           <>
+            <p className="text-sm text-muted-foreground">
+              This shows on your profile so people know your intent straight away.
+            </p>
+            <SingleSelectChips
+              options={INTENT_OPTIONS.map((o) => ({ value: o.value, label: o.label, description: o.description }))}
+              value={form.relationshipGoal || null}
+              onChange={(v) => update('relationshipGoal', v)}
+            />
+          </>
+        ) : null}
+
+        {step === 2 ? (
+          <>
+            <p className="text-sm text-muted-foreground">Optional — skip any of it and add it later.</p>
             <div>
               <Label>Nationality</Label>
               <SingleSelectChips
@@ -256,18 +271,14 @@ export function OnboardingForm({ defaultName }: { defaultName?: string | null })
               />
             </div>
             <div>
-              <Label>Languages you speak</Label>
-              <ChipSelect
-                options={LANGUAGES}
-                value={form.languages}
-                onChange={(v) => update('languages', v)}
-                max={5}
-              />
+              <Label>Languages you&apos;re comfortable chatting in</Label>
+              <LanguagePicker value={form.languages} onChange={(v) => update('languages', v)} />
             </div>
             <div>
-              <Label htmlFor="city">City (optional)</Label>
+              <Label htmlFor="city">City</Label>
               <Input
                 id="city"
+                autoComplete="address-level2"
                 placeholder="Dubai, Riyadh, Manama..."
                 value={form.city}
                 onChange={(e) => update('city', e.target.value)}
@@ -276,175 +287,70 @@ export function OnboardingForm({ defaultName }: { defaultName?: string | null })
           </>
         ) : null}
 
-        {step === 2 ? (
-          <>
-            <div>
-              <Label>Education</Label>
-              <SingleSelectChips
-                options={EDUCATION_LEVELS.map((e) => ({ value: e, label: e }))}
-                value={form.education || null}
-                onChange={(v) => update('education', v)}
-              />
-            </div>
-            <div>
-              <Label htmlFor="jobTitle">Job title (optional)</Label>
-              <Input
-                id="jobTitle"
-                placeholder="e.g. Software Engineer"
-                value={form.jobTitle}
-                onChange={(e) => update('jobTitle', e.target.value)}
-              />
-            </div>
-            <div>
-              <Label>Industry</Label>
-              <SingleSelectChips
-                options={INDUSTRIES.map((i) => ({ value: i, label: i }))}
-                value={form.industry || null}
-                onChange={(v) => update('industry', v)}
-              />
-            </div>
-          </>
-        ) : null}
-
         {step === 3 ? (
           <>
-            <p className="text-sm text-muted-foreground">
-              Pick one — this shows on your profile so others know your intent instantly.
+            <p className="text-sm">
+              Only verified profiles appear in Discover. It takes one selfie.
             </p>
-            <SingleSelectChips
-              options={RELATIONSHIP_GOALS.map((g) => ({
-                value: g.value,
-                label: g.label,
-                description: g.description,
-                icon: g.icon,
-              }))}
-              value={form.relationshipGoal || null}
-              onChange={(v) => update('relationshipGoal', v)}
-            />
-          </>
-        ) : null}
-
-        {step === 4 ? (
-          <>
-            <div>
-              <Label>Lifestyle</Label>
-              <ChipSelect
-                options={LIFESTYLE_TAGS}
-                value={form.lifestyle}
-                onChange={(v) => update('lifestyle', v)}
-                max={8}
-              />
-            </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <Label>Smoking</Label>
-                <SingleSelectChips
-                  options={SMOKING_OPTIONS.map((o) => ({ value: o, label: o }))}
-                  value={form.smoking || null}
-                  onChange={(v) => update('smoking', v)}
-                />
-              </div>
-              <div>
-                <Label>Drinking</Label>
-                <SingleSelectChips
-                  options={DRINKING_OPTIONS.map((o) => ({ value: o, label: o }))}
-                  value={form.drinking || null}
-                  onChange={(v) => update('drinking', v)}
-                />
-              </div>
-            </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <Label>Exercise</Label>
-                <SingleSelectChips
-                  options={EXERCISE_OPTIONS.map((o) => ({ value: o, label: o }))}
-                  value={form.exercise || null}
-                  onChange={(v) => update('exercise', v)}
-                />
-              </div>
-              <div>
-                <Label htmlFor="height">Height (cm, optional)</Label>
-                <Input
-                  id="height"
-                  type="number"
-                  placeholder="170"
-                  value={form.height}
-                  onChange={(e) => update('height', e.target.value)}
-                />
-              </div>
-            </div>
-            <div>
-              <Label htmlFor="interests">Interests (comma-separated, optional)</Label>
-              <Input
-                id="interests"
-                placeholder="coffee, travel, fitness"
-                value={form.interests.join(', ')}
-                onChange={(e) =>
-                  update(
-                    'interests',
-                    e.target.value
-                      .split(',')
-                      .map((t) => t.trim())
-                      .filter(Boolean),
-                  )
-                }
-              />
-            </div>
-          </>
-        ) : null}
-
-        {step === 5 ? (
-          <>
-            <p className="text-sm text-muted-foreground">
-              Add up to 6 photos. Your first photo is your main Discover image.
-            </p>
-            <ul className="list-inside list-disc text-xs text-muted-foreground">
-              <li>Use a clear, recent photo of your face</li>
-              <li>Avoid group shots or heavy filters for your main photo</li>
-              <li>Add variety — hobbies, travel, or full-body shots work well</li>
+            <ul className="space-y-2 text-sm text-muted-foreground">
+              <li>
+                <strong className="text-foreground">Why:</strong> so everyone you meet here is a real
+                person, and so are you to them.
+              </li>
+              <li>
+                <strong className="text-foreground">What we do:</strong> match your selfie to the photo
+                you just added.
+              </li>
+              <li>
+                <strong className="text-foreground">Who sees it:</strong> nobody. The selfie is
+                never shown on your profile, and we delete it as soon as the check finishes.
+              </li>
+              <li>
+                <strong className="text-foreground">Cost:</strong> free, always.
+              </li>
             </ul>
-            <PhotoUpload
-              photos={form.photos}
-              blurredPhotoIndices={[]}
-              canControlBlur={false}
-              onChange={(photos) => update('photos', photos)}
-              onBlurIndicesChange={() => undefined}
-            />
-          </>
-        ) : null}
-
-        {step === 6 ? (
-          <>
-            <p className="text-sm text-muted-foreground">
-              Answer up to 3 prompts — these help you stand out (optional).
-            </p>
-            <PromptPicker
-              value={form.personalityPrompts}
-              onChange={(v) => update('personalityPrompts', v)}
-              max={3}
-            />
           </>
         ) : null}
       </div>
 
-      <div className="mt-8 flex gap-3">
+      <div className="mt-8 flex flex-col gap-3 sm:flex-row">
         {step > 0 ? (
-          <Button variant="outline" onClick={() => setStep((s) => s - 1)} className="flex-1">
+          <Button variant="outline" onClick={() => setStep((s) => s - 1)} className="flex-1" disabled={loading !== null}>
             Back
           </Button>
         ) : null}
+
         {step < STEPS.length - 1 ? (
-          <Button
-            className="flex-1"
-            disabled={!canProceed()}
-            onClick={() => setStep((s) => s + 1)}
-          >
-            {continueLabels[step]}
-          </Button>
+          <>
+            {step === 2 ? (
+              <Button variant="ghost" onClick={() => setStep(3)} className="flex-1">
+                Skip
+              </Button>
+            ) : null}
+            <Button className="flex-1" disabled={!canProceed} onClick={() => setStep((s) => s + 1)}>
+              Continue
+            </Button>
+          </>
         ) : (
-          <Button className="flex-1" loading={loading} onClick={() => void finish()}>
-            Complete profile
-          </Button>
+          <>
+            <Button
+              variant="outline"
+              className="flex-1"
+              loading={loading === 'later'}
+              disabled={loading !== null}
+              onClick={() => void finish('later')}
+            >
+              Maybe later
+            </Button>
+            <Button
+              className="flex-1"
+              loading={loading === 'verify'}
+              disabled={loading !== null}
+              onClick={() => void finish('verify')}
+            >
+              Verify now
+            </Button>
+          </>
         )}
       </div>
     </Card>

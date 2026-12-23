@@ -1,5 +1,6 @@
 export const dynamic = 'force-dynamic';
 
+import { track } from '@/lib/analytics';
 import { handleApiError } from '@/lib/api/errors';
 import { getClientIp, rateLimit } from '@/lib/rate-limit';
 import { apiSuccess } from '@/lib/api/response';
@@ -17,6 +18,10 @@ export async function POST(request: Request) {
       ip,
       userAgent: request.headers.get('user-agent') ?? undefined,
     });
+
+    // How they arrived, so retention can be split by invite vs organic.
+    const invite = /(?:^|;\s*)mayla_invite_code=([^;]+)/.exec(request.headers.get('cookie') ?? '')?.[1];
+    track(result.user.id, 'signed_up', { invited: Boolean(invite), referralCode: invite ? decodeURIComponent(invite) : undefined });
 
     return apiSuccess(
       { user: result.user },

@@ -15,6 +15,10 @@ const eventCreateSchema = z.object({
   category: z.string().min(1).max(100),
   startsAt: z.string().datetime(),
   maxAttendees: z.number().int().positive().optional(),
+  priceMinor: z.number().int().positive().optional(),
+  currency: z.enum(['aed', 'sar', 'egp']).optional(),
+}).refine((e) => (e.priceMinor === undefined) === (e.currency === undefined), {
+  message: 'priceMinor and currency go together',
 });
 
 export async function GET(request: Request) {

@@ -10,6 +10,9 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  // A self-contained server folder with only the node_modules the app uses,
+  // instead of shipping the whole dependency tree into the image.
+  output: 'standalone',
   poweredByHeader: false,
   async headers() {
     return [

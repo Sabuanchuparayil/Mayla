@@ -4,13 +4,14 @@ import { useEffect, useState } from 'react';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { ChipSelect, SingleSelectChips } from '@/components/ui/chip-select';
+import { LanguagePicker } from '@/components/ui/language-picker';
 import { RangeSlider, DistanceSlider } from '@/components/ui/range-slider';
+import { MAX_PREFERRED_LANGUAGES } from '@/lib/constants/languages';
 import { apiFetch } from '@/lib/api/client';
 import {
   RELATIONSHIP_GOALS,
   GENDERS,
   NATIONALITIES,
-  LANGUAGES,
   SMOKING_OPTIONS,
   DRINKING_OPTIONS,
 } from '@/lib/constants/profile-options';
@@ -22,6 +23,8 @@ export function PreferencesPanel() {
   const [maxDistanceKm, setMaxDistanceKm] = useState(100);
   const [nationalities, setNationalities] = useState<string[]>([]);
   const [languages, setLanguages] = useState<string[]>([]);
+  const [languageDealbreaker, setLanguageDealbreaker] = useState(false);
+  const [languageWarning, setLanguageWarning] = useState<{ matching: number } | null>(null);
   const [relationshipGoals, setRelationshipGoals] = useState<string[]>([]);
   const [smokingDealbreaker, setSmokingDealbreaker] = useState<string | null>(null);
   const [drinkingDealbreaker, setDrinkingDealbreaker] = useState<string | null>(null);
@@ -56,6 +59,7 @@ export function PreferencesPanel() {
         setMaxDistanceKm(r.data.preferences.maxDistanceKm);
         setNationalities(r.data.preferences.nationalities ?? []);
         setLanguages(r.data.preferences.languages ?? []);
+        setLanguageDealbreaker(r.data.preferences.dealbreakers?.language === '1');
         setRelationshipGoals(r.data.preferences.relationshipGoals);
         setSmokingDealbreaker(r.data.preferences.dealbreakers?.smoking ?? null);
         setDrinkingDealbreaker(r.data.preferences.dealbreakers?.drinking ?? null);
@@ -72,8 +76,9 @@ export function PreferencesPanel() {
     const dealbreakers: Record<string, string> = {};
     if (smokingDealbreaker) dealbreakers.smoking = smokingDealbreaker;
     if (drinkingDealbreaker) dealbreakers.drinking = drinkingDealbreaker;
+    if (languageDealbreaker && languages.length > 0) dealbreakers.language = '1';
 
-    const result = await apiFetch('/api/users/me/preferences', {
+    const result = await apiFetch<{ languageWarning: { matching: number } | null }>('/api/users/me/preferences', {
       method: 'PATCH',
       body: JSON.stringify({
         genderPref,
@@ -89,6 +94,7 @@ export function PreferencesPanel() {
       }),
     });
     if (result.success) {
+      setLanguageWarning(result.data.languageWarning);
       setSaved(true);
       setTimeout(() => setSaved(false), 3000);
     } else if (!result.success) {
@@ -141,13 +147,37 @@ export function PreferencesPanel() {
         </div>
 
         <div>
-          <p className="mb-2 text-sm font-medium">Must speak at least one of (optional)</p>
-          <ChipSelect
-            options={LANGUAGES}
+          <p className="mb-2 text-sm font-medium">Languages I&apos;d like in common (optional)</p>
+          <p className="mb-2 text-xs text-muted-foreground">
+            People who share one rank higher in your feed. Nobody is hidden unless you say so below.
+          </p>
+          <LanguagePicker
             value={languages}
             onChange={setLanguages}
-            max={5}
+            max={MAX_PREFERRED_LANGUAGES}
+            showPrimary={false}
           />
+          <label className="mt-3 flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={languageDealbreaker}
+              disabled={languages.length === 0}
+              onChange={(e) => setLanguageDealbreaker(e.target.checked)}
+              className="mt-1"
+            />
+            <span>
+              Only show me people who speak one of these
+              <span className="block text-xs text-muted-foreground">
+                A dealbreaker. Early on this can leave very few profiles.
+              </span>
+            </span>
+          </label>
+          {languageWarning ? (
+            <p role="status" className="mt-2 text-xs text-amber-600">
+              Only {languageWarning.matching} {languageWarning.matching === 1 ? 'person matches' : 'people match'} right now,
+              so your feed may feel empty. You can turn this off any time.
+            </p>
+          ) : null}
         </div>
 
         <div>

@@ -2,9 +2,53 @@ import { db } from '@/lib/db';
 import { AppError, ErrorCodes } from '@/lib/api/errors';
 import { getAppBaseUrl } from '@/lib/app-url';
 import { generateUniqueReferralCode } from '@/lib/referral';
+import { sendPushToUser } from '@/lib/push';
 
 export const SQUAD_UNLOCK_MEMBERS = 3;
 export const SQUAD_BOOST_MEMBERS = 5;
+
+export const SQUAD_UNLOCK_MESSAGE = `Squad Discover unlocks at ${SQUAD_UNLOCK_MEMBERS} members with women in the majority`;
+
+type SquadGender = string | null;
+
+function countWomen(genders: SquadGender[]): number {
+  return genders.filter((gender) => gender === 'FEMALE').length;
+}
+
+/**
+ * A squad only unlocks when women are the majority: a squad that fills with men
+ * is just another deck, and the women it was meant to recruit leave.
+ */
+export function isSquadUnlocked(genders: SquadGender[]): boolean {
+  return genders.length >= SQUAD_UNLOCK_MEMBERS && countWomen(genders) * 2 > genders.length;
+}
+
+async function squadIsUnlocked(squadId: string): Promise<boolean> {
+  const members = await db.squadMember.findMany({
+    where: { squadId },
+    select: { user: { select: { profile: { select: { gender: true } } } } },
+  });
+  return isSquadUnlocked(members.map((m) => m.user.profile?.gender ?? null));
+}
+
+async function notifySquadProgress(squadId: string): Promise<void> {
+  const squad = await db.squad.findUnique({
+    where: { id: squadId },
+    select: { name: true, members: { select: { userId: true } } },
+  });
+  // Only the "one more friend" moment converts; a push for every join is noise.
+  if (!squad || squad.members.length !== SQUAD_UNLOCK_MEMBERS - 1) return;
+
+  await Promise.all(
+    squad.members.map((member) =>
+      sendPushToUser(member.userId, {
+        title: 'Your squad is almost unlocked',
+        body: `One more friend and "${squad.name}" unlocks Squad Discover.`,
+        url: '/settings',
+      }),
+    ),
+  );
+}
 
 function sanitizeSquadCode(raw: string): string {
   return raw.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
@@ -31,9 +75,10 @@ export type SquadSummary = {
   name: string;
   code: string;
   memberCount: number;
+  womenCount: number;
   unlocked: boolean;
   boostActive: boolean;
-  role: 'OWNER' | 'MEMBER';
+  role: 'OWNER' | 'HOST' | 'MEMBER';
   inviteLink: string;
 };
 
@@ -53,24 +98,25 @@ export async function createSquad(userId: string, name: string): Promise<SquadSu
   }
 
   const code = await generateUniqueSquadCode(trimmed);
+  const founder = await db.profile.findUnique({ where: { userId }, select: { gender: true } });
   const squad = await db.squad.create({
     data: {
       name: trimmed,
       ownerId: userId,
       code,
-      members: { create: { userId, role: 'OWNER' } },
+      members: { create: { userId, role: 'HOST' } },
     },
-    include: { members: true },
   });
 
   return {
     id: squad.id,
     name: squad.name,
     code: squad.code,
-    memberCount: squad.members.length,
-    unlocked: squad.members.length >= SQUAD_UNLOCK_MEMBERS,
-    boostActive: squad.members.length >= SQUAD_BOOST_MEMBERS,
-    role: 'OWNER',
+    memberCount: 1,
+    womenCount: countWomen([founder?.gender ?? null]),
+    unlocked: false,
+    boostActive: false,
+    role: 'HOST',
     inviteLink: `${getAppBaseUrl()}/join/${encodeURIComponent(code)}?squad=1`,
   };
 }
@@ -78,20 +124,30 @@ export async function createSquad(userId: string, name: string): Promise<SquadSu
 export async function listUserSquads(userId: string): Promise<SquadSummary[]> {
   const memberships = await db.squadMember.findMany({
     where: { userId, squad: { isActive: true } },
-    include: { squad: { include: { _count: { select: { members: true } } } } },
+    include: {
+      squad: {
+        include: {
+          members: { select: { user: { select: { profile: { select: { gender: true } } } } } },
+        },
+      },
+    },
     orderBy: { joinedAt: 'asc' },
   });
 
-  return memberships.map((m) => ({
-    id: m.squad.id,
-    name: m.squad.name,
-    code: m.squad.code,
-    memberCount: m.squad._count.members,
-    unlocked: m.squad._count.members >= SQUAD_UNLOCK_MEMBERS,
-    boostActive: m.squad._count.members >= SQUAD_BOOST_MEMBERS,
-    role: m.role,
-    inviteLink: `${getAppBaseUrl()}/join/${encodeURIComponent(m.squad.code)}?squad=1`,
-  }));
+  return memberships.map((m) => {
+    const genders = m.squad.members.map((member) => member.user.profile?.gender ?? null);
+    return {
+      id: m.squad.id,
+      name: m.squad.name,
+      code: m.squad.code,
+      memberCount: genders.length,
+      womenCount: countWomen(genders),
+      unlocked: isSquadUnlocked(genders),
+      boostActive: genders.length >= SQUAD_BOOST_MEMBERS,
+      role: m.role,
+      inviteLink: `${getAppBaseUrl()}/join/${encodeURIComponent(m.squad.code)}?squad=1`,
+    };
+  });
 }
 
 export async function getSquadForUser(squadId: string, userId: string) {
@@ -106,13 +162,13 @@ export async function getSquadForUser(squadId: string, userId: string) {
                 select: {
                   id: true,
                   name: true,
-                  profile: { select: { displayName: true, photos: true } },
+                  profile: { select: { displayName: true, photos: true, gender: true } },
                 },
               },
             },
             orderBy: { joinedAt: 'asc' },
           },
-          _count: { select: { members: true, vouches: true } },
+          _count: { select: { vouches: true } },
         },
       },
     },
@@ -123,14 +179,16 @@ export async function getSquadForUser(squadId: string, userId: string) {
   }
 
   const squad = membership.squad;
+  const genders = squad.members.map((m) => m.user.profile?.gender ?? null);
   return {
     id: squad.id,
     name: squad.name,
     code: squad.code,
-    memberCount: squad._count.members,
+    memberCount: genders.length,
+    womenCount: countWomen(genders),
     vouchCount: squad._count.vouches,
-    unlocked: squad._count.members >= SQUAD_UNLOCK_MEMBERS,
-    boostActive: squad._count.members >= SQUAD_BOOST_MEMBERS,
+    unlocked: isSquadUnlocked(genders),
+    boostActive: genders.length >= SQUAD_BOOST_MEMBERS,
     role: membership.role,
     inviteLink: `${getAppBaseUrl()}/join/${encodeURIComponent(squad.code)}?squad=1`,
     members: squad.members.map((m) => ({
@@ -155,6 +213,12 @@ export async function joinSquadByCode(userId: string, rawCode: string) {
   await db.squadMember.create({
     data: { squadId: squad.id, userId, role: 'MEMBER' },
   });
+
+  try {
+    await notifySquadProgress(squad.id);
+  } catch {
+    // A failed nudge must never undo a join that already succeeded.
+  }
 
   return getSquadForUser(squad.id, userId);
 }
@@ -185,11 +249,11 @@ export async function disbandSquad(userId: string, squadId: string) {
 export async function vouchForProfile(userId: string, squadId: string, targetUserId: string) {
   const membership = await db.squadMember.findUnique({
     where: { squadId_userId: { squadId, userId } },
-    include: { squad: { include: { _count: { select: { members: true } } } } },
+    include: { squad: true },
   });
   if (!membership?.squad.isActive) throw new AppError(ErrorCodes.NOT_FOUND, 'Squad not found', 404);
-  if (membership.squad._count.members < SQUAD_UNLOCK_MEMBERS) {
-    throw new AppError(ErrorCodes.FORBIDDEN, `Squad Discover unlocks at ${SQUAD_UNLOCK_MEMBERS} members`, 403);
+  if (!(await squadIsUnlocked(squadId))) {
+    throw new AppError(ErrorCodes.FORBIDDEN, SQUAD_UNLOCK_MESSAGE, 403);
   }
 
   const target = await db.profile.findUnique({ where: { userId: targetUserId } });
@@ -209,19 +273,19 @@ export async function vouchForProfile(userId: string, squadId: string, targetUse
 export async function getSquadDiscoverFeed(userId: string, squadId: string): Promise<SquadDiscoverProfile[]> {
   const membership = await db.squadMember.findUnique({
     where: { squadId_userId: { squadId, userId } },
-    include: { squad: { include: { _count: { select: { members: true } } } } },
+    include: { squad: true },
   });
   if (!membership?.squad.isActive) throw new AppError(ErrorCodes.NOT_FOUND, 'Squad not found', 404);
-  if (membership.squad._count.members < SQUAD_UNLOCK_MEMBERS) {
-    throw new AppError(ErrorCodes.FORBIDDEN, `Squad Discover unlocks at ${SQUAD_UNLOCK_MEMBERS} members`, 403);
+
+  const members = await db.squadMember.findMany({
+    where: { squadId },
+    select: { userId: true, user: { select: { profile: { select: { gender: true } } } } },
+  });
+  if (!isSquadUnlocked(members.map((m) => m.user.profile?.gender ?? null))) {
+    throw new AppError(ErrorCodes.FORBIDDEN, SQUAD_UNLOCK_MESSAGE, 403);
   }
 
-  const memberIds = (
-    await db.squadMember.findMany({
-      where: { squadId },
-      select: { userId: true },
-    })
-  ).map((m) => m.userId);
+  const memberIds = members.map((m) => m.userId);
 
   const vouches = await db.squadVouch.findMany({
     where: { squadId, userId: { in: memberIds } },

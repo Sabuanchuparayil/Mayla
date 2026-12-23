@@ -1,12 +1,17 @@
 import { db } from '@/lib/db';
+import { isRamadan } from '@/lib/ramadan';
+import { canonicalLanguages, sharedLanguages } from '@/lib/constants/languages';
 import { AppError, ErrorCodes } from '@/lib/api/errors';
-import { findNearbyProfiles, getEffectiveProfileCoords } from '@/lib/geo';
+import { findNearbyProfiles, findUnlocatedCandidates, getEffectiveProfileCoords } from '@/lib/geo';
 import { getSwipeLimit, getUserTier, tierFeatures } from '@/lib/subscription';
 import { ensureRedisConnected } from '@/lib/redis';
+import { spendCredits } from '@/lib/credits';
+import { normalizeNote, takeFreeNote } from '@/lib/notes';
 import { getUserPreferences } from '@/lib/preferences';
 import {
   computeCompatibility,
   ageFromBirthDate,
+  type CompatibilityBreakdown,
   type CompatibilityProfile,
 } from '@/lib/compatibility';
 import { getCachedCompatibility } from '@/lib/compatibility-cache';
@@ -17,7 +22,6 @@ import {
 } from '@/lib/constants/profile-options';
 import { clearExpiredAvailability, isAvailabilityActive, availabilityLabel } from '@/lib/availability';
 import { computeProfileCompleteness } from '@/lib/profile/completeness';
-import { getUsersHiddenByContacts, getBlockedContactUserIds } from '@/lib/contacts';
 import { gentlemanStars } from '@/lib/gentleman-score';
 import { resolveBlurredPhotoIndices } from '@/lib/photo-privacy';
 
@@ -47,7 +51,7 @@ export type DiscoverProfile = {
   gentlemanStars: number;
   dreamDates: string[];
   blurredPhotoIndices: number[];
-  scoreBreakdown?: import('@/lib/compatibility').CompatibilityBreakdown;
+  scoreBreakdown?: CompatibilityBreakdown;
 };
 
 function parseJsonArray(value: unknown): string[] {
@@ -66,24 +70,6 @@ function parsePrompts(value: unknown): { prompt: string; answer: string }[] {
   );
 }
 
-async function getBlockedUserIds(userId: string): Promise<string[]> {
-  const blocks = await db.userBlock.findMany({
-    where: {
-      OR: [{ blockerId: userId }, { blockedId: userId }],
-    },
-    select: { blockerId: true, blockedId: true },
-  });
-  return blocks.flatMap((b) => (b.blockerId === userId ? [b.blockedId] : [b.blockerId]));
-}
-
-async function getSwipedUserIds(userId: string): Promise<string[]> {
-  const swipes = await db.swipe.findMany({
-    where: { fromUserId: userId },
-    select: { toUserId: true },
-  });
-  return swipes.map((s) => s.toUserId);
-}
-
 function passesPreferenceFilters(
   profile: {
     gender: string | null;
@@ -93,10 +79,20 @@ function passesPreferenceFilters(
     relationshipGoal: string | null;
     smoking: string | null;
     drinking: string | null;
+    ramadanMode: string;
   },
   prefs: Awaited<ReturnType<typeof getUserPreferences>>,
   distanceMeters: number | null,
+  ramadan: { active: boolean; viewerMode: string; viewerGoal: string | null },
 ): boolean {
+  // During Ramadan, someone who chose the marriage-minded mode sees only people
+  // looking for the same, and is shown only to them. Outside Ramadan this does nothing.
+  if (ramadan.active) {
+    const serious = (goal: string | null) => goal === 'MARRIAGE' || goal === 'LIFE_PARTNER';
+    if (ramadan.viewerMode === 'MARRIAGE_ONLY' && !serious(profile.relationshipGoal)) return false;
+    if (profile.ramadanMode === 'MARRIAGE_ONLY' && !serious(ramadan.viewerGoal)) return false;
+  }
+
   if (prefs.genderPref.length > 0 && profile.gender) {
     if (!prefs.genderPref.includes(profile.gender)) return false;
   }
@@ -111,10 +107,15 @@ function passesPreferenceFilters(
     if (!prefs.nationalities.includes(profile.nationality)) return false;
   }
 
-  if (prefs.languages.length > 0) {
-    const langs = parseJsonArray(profile.languages);
-    const shared = langs.some((l) => prefs.languages.includes(l));
-    if (!shared) return false;
+  // Language ranks profiles rather than hiding them: a shared language lifts a
+  // profile, and two people with no common language can still be a good match.
+  // It only excludes when the person has explicitly made it a dealbreaker.
+  if (
+    prefs.dealbreakers.language === '1' &&
+    prefs.languages.length > 0 &&
+    sharedLanguages(parseJsonArray(profile.languages), prefs.languages).length === 0
+  ) {
+    return false;
   }
 
   if (prefs.relationshipGoals.length > 0 && profile.relationshipGoal) {
@@ -139,7 +140,7 @@ function passesPreferenceFilters(
 export async function getDiscoverFeed(
   userId: string,
   options: { latitude?: number; longitude?: number; limit?: number } = {},
-): Promise<{ profiles: DiscoverProfile[]; swipeLimit: number | null; swipesUsedToday: number; canSeeAvailability: boolean; canSendDateRequests: boolean; canSendGifts: boolean }> {
+): Promise<{ profiles: DiscoverProfile[]; onRamadanBreak: boolean; swipeLimit: number | null; swipesUsedToday: number; canSeeAvailability: boolean; canSendDateRequests: boolean; canSendGifts: boolean }> {
   await clearExpiredAvailability();
   const tier = await getUserTier(userId);
   const features = tierFeatures(tier);
@@ -150,13 +151,18 @@ export async function getDiscoverFeed(
   const viewerProfile = await db.profile.findUnique({ where: { userId } });
   const viewerIsFemale = viewerProfile?.gender === 'FEMALE';
 
-  const blocked = await getBlockedUserIds(userId);
-  const contactBlocked = await getBlockedContactUserIds(userId);
-  const hiddenByContacts = await getUsersHiddenByContacts(userId);
-  const swiped = await getSwipedUserIds(userId);
-  const exclude = new Set([userId, ...blocked, ...contactBlocked, ...hiddenByContacts, ...swiped]);
-
-  let nearby: Awaited<ReturnType<typeof findNearbyProfiles>> = [];
+  // A break is a break: no deck, and no pressure to come back before they want to.
+  if (isRamadan() && viewerProfile?.ramadanMode === 'PAUSE') {
+    return {
+      profiles: [],
+      onRamadanBreak: true,
+      swipeLimit,
+      swipesUsedToday,
+      canSeeAvailability: features.canSeeAvailability,
+      canSendDateRequests: features.dateRequestsPerWeek !== 0,
+      canSendGifts: features.canSendGifts,
+    };
+  }
 
   const coords =
     options.latitude != null && options.longitude != null
@@ -164,40 +170,28 @@ export async function getDiscoverFeed(
       : await getEffectiveProfileCoords(userId);
 
   const radiusMeters = (prefs.maxDistanceKm ?? 100) * 1000;
+  const wanted = (options.limit ?? 20) * 3;
+
+  // Blocks, hidden contacts, suspensions, pauses and everyone already swiped on
+  // are excluded inside the query (see geo.ts), so the limit is spent on people
+  // who can actually be shown rather than on rows discarded afterwards.
+  let nearby: Awaited<ReturnType<typeof findNearbyProfiles>> = [];
+  let candidateIds: string[] = [];
 
   if (coords) {
-    nearby = await findNearbyProfiles(
-      coords.lat,
-      coords.lng,
-      radiusMeters,
-      userId,
-      (options.limit ?? 20) * 3,
-    );
+    nearby = await findNearbyProfiles(coords.lat, coords.lng, radiusMeters, userId, wanted, {
+      excludeSwiped: true,
+    });
+    candidateIds = nearby.map((p) => p.userId);
+  }
+  if (candidateIds.length === 0) {
+    candidateIds = await findUnlocatedCandidates(userId, wanted, { excludeSwiped: true });
   }
 
-  const nearbyIds = nearby.map((p) => p.userId).filter((id) => !exclude.has(id));
-
-  const baseWhere = {
-    NOT: { userId: { in: [...exclude] } },
-    profilePaused: false,
-    user: { onboardingCompleted: true, verified: true },
-  };
-
-  let profiles;
-  if (nearbyIds.length > 0) {
-    profiles = await db.profile.findMany({
-      where: { ...baseWhere, userId: { in: nearbyIds } },
-      include: { user: { select: { verified: true, lastLoginAt: true } } },
-      take: (options.limit ?? 20) * 3,
-    });
-  } else {
-    profiles = await db.profile.findMany({
-      where: baseWhere,
-      include: { user: { select: { verified: true, lastLoginAt: true } } },
-      take: (options.limit ?? 20) * 3,
-      orderBy: { updatedAt: 'desc' },
-    });
-  }
+  const profiles = await db.profile.findMany({
+    where: { userId: { in: candidateIds } },
+    include: { user: { select: { verified: true, lastLoginAt: true } } },
+  });
 
   const platinumUserIds = new Set(
     (
@@ -246,7 +240,7 @@ export async function getDiscoverFeed(
     birthDate: viewerProfile?.birthDate,
     gender: viewerProfile?.gender,
     nationality: viewerProfile?.nationality,
-    languages: parseJsonArray(viewerProfile?.languages),
+    languages: canonicalLanguages(parseJsonArray(viewerProfile?.languages)),
     interests: parseJsonArray(viewerProfile?.interests),
     lifestyle: parseJsonArray(viewerProfile?.lifestyle),
     dreamDates: parseJsonArray(viewerProfile?.dreamDates),
@@ -258,9 +252,15 @@ export async function getDiscoverFeed(
     lifestyleExpectations: viewerProfile?.lifestyleExpectations,
   };
 
+  const ramadanFilter = {
+    active: isRamadan(),
+    viewerMode: viewerProfile?.ramadanMode ?? 'OFF',
+    viewerGoal: viewerProfile?.relationshipGoal ?? null,
+  };
+
   const filteredProfiles = profiles.filter((p) => {
       const dist = distanceMap.get(p.userId) ?? null;
-      if (!passesPreferenceFilters(p, prefs, dist)) return false;
+      if (!passesPreferenceFilters(p, prefs, dist, ramadanFilter)) return false;
 
       if (p.incognitoMode && !visibleIncognitoSet.has(p.userId)) return false;
 
@@ -293,7 +293,7 @@ export async function getDiscoverFeed(
         birthDate: p.birthDate,
         gender: p.gender,
         nationality: p.nationality,
-        languages: parseJsonArray(p.languages),
+        languages: canonicalLanguages(parseJsonArray(p.languages)),
         interests: parseJsonArray(p.interests),
         lifestyle: parseJsonArray(p.lifestyle),
         dreamDates: parseJsonArray(p.dreamDates),
@@ -348,7 +348,7 @@ export async function getDiscoverFeed(
         photos: parseJsonArray(p.photos),
         interests: parseJsonArray(p.interests),
         lifestyle: parseJsonArray(p.lifestyle),
-        languages: parseJsonArray(p.languages),
+        languages: canonicalLanguages(parseJsonArray(p.languages)),
         nationality: p.nationality,
         relationshipGoal: p.relationshipGoal,
         relationshipGoalLabel: relationshipGoalLabel(p.relationshipGoal),
@@ -378,6 +378,7 @@ export async function getDiscoverFeed(
 
   return {
     profiles: feed,
+    onRamadanBreak: false,
     swipeLimit,
     swipesUsedToday,
     canSeeAvailability: features.canSeeAvailability,
@@ -416,12 +417,13 @@ export async function recordSwipe(
   fromUserId: string,
   toUserId: string,
   action: 'LIKE' | 'PASS',
+  noteInput?: string | null,
 ): Promise<{
   matched: boolean;
   matchId?: string;
   compatibilityScore?: number;
   matchReasons?: string[];
-  scoreBreakdown?: import('@/lib/compatibility').CompatibilityBreakdown;
+  scoreBreakdown?: CompatibilityBreakdown;
 }> {
   if (fromUserId === toUserId) {
     throw new AppError(ErrorCodes.VALIDATION_ERROR, 'Cannot swipe on yourself', 422);
@@ -449,11 +451,32 @@ export async function recordSwipe(
     }
   }
 
-  await db.swipe.upsert({
-    where: { fromUserId_toUserId: { fromUserId, toUserId } },
-    create: { fromUserId, toUserId, action },
-    update: { action },
-  });
+  // A note rides on a like only. Validated before anything is charged.
+  const note = action === 'LIKE' ? normalizeNote(noteInput) : null;
+  const saveSwipe = (client: Pick<typeof db, 'swipe'>) =>
+    client.swipe.upsert({
+      where: { fromUserId_toUserId: { fromUserId, toUserId } },
+      create: { fromUserId, toUserId, action, note },
+      update: { action, ...(note ? { note } : {}) },
+    });
+
+  let saved = false;
+  if (note) {
+    const existing = await db.swipe.findUnique({
+      where: { fromUserId_toUserId: { fromUserId, toUserId } },
+      select: { note: true },
+    });
+    // Editing a note already sent to this person is not a second note.
+    if (!existing?.note && !(await takeFreeNote(fromUserId, tier))) {
+      // The credit and the swipe commit together: no credit is lost to a failed
+      // save, and a retry of the same like is not charged twice.
+      await spendCredits(fromUserId, 'NOTE', `note:${fromUserId}:${toUserId}`, { reason: 'note' }, async (tx) => {
+        await saveSwipe(tx);
+      });
+      saved = true;
+    }
+  }
+  if (!saved) await saveSwipe(db);
 
   await incrementSwipeCount(fromUserId);
 
@@ -494,7 +517,7 @@ export async function recordSwipe(
     userId: fromUserId,
     birthDate: viewerProfile?.birthDate,
     nationality: viewerProfile?.nationality,
-    languages: parseJsonArray(viewerProfile?.languages),
+    languages: canonicalLanguages(parseJsonArray(viewerProfile?.languages)),
     interests: parseJsonArray(viewerProfile?.interests),
     lifestyle: parseJsonArray(viewerProfile?.lifestyle),
     relationshipGoal: viewerProfile?.relationshipGoal,
@@ -508,7 +531,7 @@ export async function recordSwipe(
     userId: toUserId,
     birthDate: targetProfile?.birthDate,
     nationality: targetProfile?.nationality,
-    languages: parseJsonArray(targetProfile?.languages),
+    languages: canonicalLanguages(parseJsonArray(targetProfile?.languages)),
     interests: parseJsonArray(targetProfile?.interests),
     lifestyle: parseJsonArray(targetProfile?.lifestyle),
     relationshipGoal: targetProfile?.relationshipGoal,

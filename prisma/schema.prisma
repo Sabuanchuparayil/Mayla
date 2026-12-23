@@ -10,105 +10,117 @@ datasource db {
 }
 
 model User {
-  id                  String    @id @default(cuid())
-  phone               String?   @unique
-  email               String?   @unique
-  username            String?   @unique
-  password            String?
-  name                String?
-  avatarUrl           String?
-  role                Role      @default(USER)
-  verified            Boolean   @default(false)
-  onboardingCompleted Boolean   @default(false)
-  suspendedAt         DateTime?
-  emailVerified       Boolean   @default(false)
-  lastLoginAt         DateTime?
-  createdAt           DateTime  @default(now())
-  updatedAt           DateTime  @updatedAt
-  profile             Profile?
-  preference          UserPreference?
-  subscription        Subscription?
-  auditLogs           AuditLog[]
-  matchesAsA          Match[]   @relation("MatchUserA")
-  matchesAsB          Match[]   @relation("MatchUserB")
-  swipesFrom          Swipe[]   @relation("SwipesFrom")
-  swipesTo            Swipe[]   @relation("SwipesTo")
-  blocksMade          UserBlock[] @relation("BlocksMade")
-  blocksReceived      UserBlock[] @relation("BlocksReceived")
-  reportsMade         UserReport[] @relation("ReportsMade")
-  reportsReceived     UserReport[] @relation("ReportsReceived")
-  dateRequestsSent    DateRequest[] @relation("DateRequestsSent")
-  dateRequestsReceived DateRequest[] @relation("DateRequestsReceived")
-  pushSubscriptions   PushSubscription[]
-  contactHashes       ContactHash[]
-  giftsSent           VirtualGift[] @relation("GiftsSent")
-  giftsReceived       VirtualGift[] @relation("GiftsReceived")
-  eventRsvps          EventRsvp[]
-  referralCode        String?   @unique
-  referralCodeCustomized Boolean @default(false)
-  referralBadges      Json      @default("[]")
-  priorityBoostUntil  DateTime?
-  referralsMade       Referral[] @relation("referralsMade")
-  referredBy          Referral?  @relation("referredBy")
-  squadsOwned         Squad[]    @relation("squadOwned")
-  squadMemberships    SquadMember[]
-  squadVouches        SquadVouch[]
+  id                     String             @id @default(cuid())
+  phone                  String?            @unique
+  email                  String?            @unique
+  username               String?            @unique
+  password               String?
+  name                   String?
+  avatarUrl              String?
+  role                   Role               @default(USER)
+  verified               Boolean            @default(false)
+  onboardingCompleted    Boolean            @default(false)
+  suspendedAt            DateTime?
+  emailVerified          Boolean            @default(false)
+  lastLoginAt            DateTime?
+  createdAt              DateTime           @default(now())
+  updatedAt              DateTime           @updatedAt
+  profile                Profile?
+  preference             UserPreference?
+  subscription           Subscription?
+  creditBalances         CreditBalance[]
+  creditLedger           CreditLedger[]
+  likeReveals            LikeReveal[]
+  eventOrders            EventOrder[]
+  tickets                Ticket[]
+  auditLogs              AuditLog[]
+  matchesAsA             Match[]            @relation("MatchUserA")
+  matchesAsB             Match[]            @relation("MatchUserB")
+  swipesFrom             Swipe[]            @relation("SwipesFrom")
+  swipesTo               Swipe[]            @relation("SwipesTo")
+  blocksMade             UserBlock[]        @relation("BlocksMade")
+  blocksReceived         UserBlock[]        @relation("BlocksReceived")
+  reportsMade            UserReport[]       @relation("ReportsMade")
+  reportsReceived        UserReport[]       @relation("ReportsReceived")
+  dateRequestsSent       DateRequest[]      @relation("DateRequestsSent")
+  dateRequestsReceived   DateRequest[]      @relation("DateRequestsReceived")
+  pushSubscriptions      PushSubscription[]
+  contactHashes          ContactHash[]
+  giftsSent              VirtualGift[]      @relation("GiftsSent")
+  giftsReceived          VirtualGift[]      @relation("GiftsReceived")
+  eventRsvps             EventRsvp[]
+  referralCode           String?            @unique
+  referralCodeCustomized Boolean            @default(false)
+  referralBadges         Json               @default("[]")
+  shareNameInInvites     Boolean            @default(false)
+  priorityBoostUntil     DateTime?
+  referralsMade          Referral[]         @relation("referralsMade")
+  referredBy             Referral?          @relation("referredBy")
+  squadsOwned            Squad[]            @relation("squadOwned")
+  squadMemberships       SquadMember[]
+  squadVouches           SquadVouch[]
+  waitlistEntry          WaitlistEntry?
 
   @@map("users")
 }
 
 model Profile {
-  id                 String    @id @default(cuid())
-  userId             String    @unique
-  user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  displayName        String
-  bio                String?
-  birthDate          DateTime?
-  gender             String?
-  nationality        String?
-  languages          Json      @default("[]")
-  education          String?
-  jobTitle           String?
-  industry           String?
-  relationshipGoal   RelationshipGoal?
-  lifestyle          Json      @default("[]")
-  smoking            String?
-  drinking           String?
-  exercise           String?
-  height             Int?
-  personalityPrompts Json      @default("[]")
-  interests          Json      @default("[]")
-  photos             Json      @default("[]")
-  latitude           Float?
-  longitude          Float?
-  location           Unsupported("geography(Point,4326)")?
-  travelModeEnabled  Boolean   @default(false)
-  travelLocation     Unsupported("geography(Point,4326)")?
-  travelLatitude     Float?
-  travelLongitude    Float?
-  travelCity         String?
-  city               String?
-  country            String    @default("AE")
-  availableDay       String?
-  availableTime      String?
-  availableExpiry    DateTime?
-  profilePaused      Boolean   @default(false)
-  incognitoMode      Boolean   @default(false)
-  ladiesFirstMessaging Boolean @default(false)
-  dreamDates         Json      @default("[]")
+  id                      String                                @id @default(cuid())
+  userId                  String                                @unique
+  user                    User                                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  displayName             String
+  bio                     String?
+  birthDate               DateTime?
+  gender                  String?
+  nationality             String?
+  languages               Json                                  @default("[]")
+  education               String?
+  jobTitle                String?
+  industry                String?
+  relationshipGoal        RelationshipGoal?
+  lifestyle               Json                                  @default("[]")
+  smoking                 String?
+  drinking                String?
+  exercise                String?
+  height                  Int?
+  personalityPrompts      Json                                  @default("[]")
+  interests               Json                                  @default("[]")
+  photos                  Json                                  @default("[]")
+  latitude                Float?
+  longitude               Float?
+  location                Unsupported("geography(Point,4326)")?
+  travelModeEnabled       Boolean                               @default(false)
+  travelLocation          Unsupported("geography(Point,4326)")?
+  travelLatitude          Float?
+  travelLongitude         Float?
+  travelCity              String?
+  city                    String?
+  country                 String                                @default("AE")
+  availableDay            String?
+  availableTime           String?
+  availableExpiry         DateTime?
+  profilePaused           Boolean                               @default(false)
+  /// How they use Mayla during Ramadan; only has effect while it is under way.
+  ramadanMode             RamadanMode     @default(OFF)
+  /// The Ramadan (by Gregorian year of its start) they last answered the prompt for.
+  ramadanChoiceYear       Int?
+  incognitoMode           Boolean                               @default(false)
+  ladiesFirstMessaging    Boolean                               @default(false)
+  dreamDates              Json                                  @default("[]")
   openToDifferentCultures String?
-  relocateWillingness String?
-  lifestyleExpectations String?
-  photoBlurUntilMatch Boolean  @default(false)
-  blurredPhotoIndices Json      @default("[]")
-  gentlemanScore     Int       @default(0)
-  locale             String    @default("en")
-  createdAt          DateTime  @default(now())
-  updatedAt          DateTime  @updatedAt
+  relocateWillingness     String?
+  lifestyleExpectations   String?
+  photoBlurUntilMatch     Boolean                               @default(false)
+  blurredPhotoIndices     Json                                  @default("[]")
+  gentlemanScore          Int                                   @default(0)
+  locale                  String                                @default("en")
+  createdAt               DateTime                              @default(now())
+  updatedAt               DateTime                              @updatedAt
 
   @@index([country])
   @@index([relationshipGoal])
   @@index([availableExpiry])
+  @@index([updatedAt])
   @@index([userId])
   @@map("profiles")
 }
@@ -133,21 +145,21 @@ model DateRequest {
 }
 
 model UserPreference {
-  id                String   @id @default(cuid())
-  userId            String   @unique
-  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  genderPref        Json     @default("[]")
-  ageMin            Int?
-  ageMax            Int?
-  nationalities     Json     @default("[]")
-  languages         Json     @default("[]")
-  maxDistanceKm     Int      @default(100)
-  relationshipGoals Json     @default("[]")
-  dealbreakers      Json     @default("{}")
-  hideFromNationalities Json @default("[]")
-  hideFromCities    Json     @default("[]")
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  id                    String   @id @default(cuid())
+  userId                String   @unique
+  user                  User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  genderPref            Json     @default("[]")
+  ageMin                Int?
+  ageMax                Int?
+  nationalities         Json     @default("[]")
+  languages             Json     @default("[]")
+  maxDistanceKm         Int      @default(100)
+  relationshipGoals     Json     @default("[]")
+  dealbreakers          Json     @default("{}")
+  hideFromNationalities Json     @default("[]")
+  hideFromCities        Json     @default("[]")
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
 
   @@map("user_preferences")
 }
@@ -166,11 +178,11 @@ model PushSubscription {
 }
 
 model ContactHash {
-  id          String   @id @default(cuid())
-  userId      String
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  phoneHash   String
-  createdAt   DateTime @default(now())
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  phoneHash String
+  createdAt DateTime @default(now())
 
   @@unique([userId, phoneHash])
   @@index([phoneHash])
@@ -194,17 +206,23 @@ model VirtualGift {
 }
 
 model CommunityEvent {
-  id          String   @id @default(cuid())
-  title       String
-  description String?
-  city        String
-  country     String   @default("AE")
-  category    String
-  startsAt    DateTime
+  id           String       @id @default(cuid())
+  title        String
+  description  String?
+  city         String
+  country      String       @default("AE")
+  category     String
+  startsAt     DateTime
   maxAttendees Int?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-  rsvps       EventRsvp[]
+  /// Ticket price in minor units (fils/halalas/piastres); null = free entry.
+  priceMinor   Int?
+  /// ISO 4217 lowercase, as Stripe expects (aed, sar, egp). Required with priceMinor.
+  currency     String?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  rsvps        EventRsvp[]
+  orders       EventOrder[]
+  tickets      Ticket[]
 
   @@index([startsAt])
   @@index([city])
@@ -212,17 +230,132 @@ model CommunityEvent {
 }
 
 model EventRsvp {
-  id        String           @id @default(cuid())
+  id        String          @id @default(cuid())
   eventId   String
   userId    String
-  event     CommunityEvent   @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  status    EventRsvpStatus  @default(GOING)
-  createdAt DateTime         @default(now())
+  event     CommunityEvent  @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status    EventRsvpStatus @default(GOING)
+  createdAt DateTime        @default(now())
 
   @@unique([eventId, userId])
   @@index([userId])
   @@map("event_rsvps")
+}
+
+enum RamadanMode {
+  OFF
+  PAUSE
+  MARRIAGE_ONLY
+}
+
+enum CreditType {
+  NOTE
+  BOOST
+  REVEAL
+}
+
+/// Current balance per consumable. Only ever changed together with a ledger row.
+model CreditBalance {
+  id      String     @id @default(cuid())
+  userId  String
+  user    User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type    CreditType
+  balance Int        @default(0)
+
+  @@unique([userId, type])
+  @@map("credit_balances")
+}
+
+/// Append-only record of every grant and spend. The unique idempotency key makes
+/// a retried purchase webhook or spend request a no-op instead of a double charge.
+model CreditLedger {
+  id             String     @id @default(cuid())
+  userId         String
+  user           User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type           CreditType
+  /// Positive for grants, negative for spends.
+  delta          Int
+  reason         String
+  idempotencyKey String     @unique
+  createdAt      DateTime   @default(now())
+
+  @@index([userId, createdAt])
+  @@map("credit_ledger")
+}
+
+/// A blurred like the viewer paid a Reveal credit to see.
+model LikeReveal {
+  id        String   @id @default(cuid())
+  userId    String
+  likerId   String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, likerId])
+  @@map("like_reveals")
+}
+
+enum EventOrderStatus {
+  PENDING
+  PAID
+  REFUNDED
+  EXPIRED
+}
+
+enum TicketKind {
+  PURCHASED
+  FREE
+  GUEST_PASS
+}
+
+enum TicketStatus {
+  VALID
+  CHECKED_IN
+  REFUNDED
+}
+
+model EventOrder {
+  id                    String           @id @default(cuid())
+  eventId               String
+  event                 CommunityEvent   @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  userId                String
+  user                  User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  quantity              Int
+  amountMinor           Int
+  currency              String
+  status                EventOrderStatus @default(PENDING)
+  stripeSessionId       String?          @unique
+  stripePaymentIntentId String?
+  createdAt             DateTime         @default(now())
+  paidAt                DateTime?
+  refundedAt            DateTime?
+  tickets               Ticket[]
+
+  @@index([eventId, status])
+  @@index([userId])
+  @@index([stripePaymentIntentId])
+  @@map("event_orders")
+}
+
+model Ticket {
+  id          String         @id @default(cuid())
+  eventId     String
+  event       CommunityEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  orderId     String?
+  order       EventOrder?    @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  kind        TicketKind
+  /// The QR payload. Unguessable; possession is the credential.
+  code        String         @unique
+  status      TicketStatus   @default(VALID)
+  checkedInAt DateTime?
+  createdAt   DateTime       @default(now())
+
+  @@index([eventId, status])
+  @@index([userId])
+  @@map("tickets")
 }
 
 model Match {
@@ -246,6 +379,8 @@ model Swipe {
   fromUserId String
   toUserId   String
   action     SwipeAction
+  /// Short message attached to a like (max 200 chars, enforced at the API).
+  note       String?
   createdAt  DateTime    @default(now())
   fromUser   User        @relation("SwipesFrom", fields: [fromUserId], references: [id], onDelete: Cascade)
   toUser     User        @relation("SwipesTo", fields: [toUserId], references: [id], onDelete: Cascade)
@@ -285,6 +420,29 @@ model UserReport {
   @@map("user_reports")
 }
 
+model WaitlistEntry {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  city      String
+  gender    String
+  createdAt DateTime @default(now())
+
+  @@index([city])
+  @@map("waitlist_entries")
+}
+
+model StripeEvent {
+  id          String    @id
+  type        String
+  /// Set once the handler finished. A row without it is a claim: another
+  /// delivery is (or was) mid-flight, and may be taken over once it goes stale.
+  processedAt DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@map("stripe_events")
+}
+
 model Subscription {
   id                   String             @id @default(cuid())
   userId               String             @unique
@@ -294,6 +452,9 @@ model Subscription {
   stripeCustomerId     String?
   stripeSubscriptionId String?
   expiresAt            DateTime?
+  /// Stripe `created` of the newest lifecycle event applied, so a delayed older
+  /// event cannot undo a newer one.
+  lastStripeEventAt    DateTime?
   createdAt            DateTime           @default(now())
   updatedAt            DateTime           @updatedAt
 
@@ -421,6 +582,7 @@ enum SubscriptionStatus {
   ACTIVE
   CANCELLED
   EXPIRED
+  PAST_DUE
 }
 
 enum DateRequestStatus {
@@ -457,4 +619,5 @@ enum ReferralStatus {
 enum SquadRole {
   OWNER
   MEMBER
+  HOST
 }

@@ -1,5 +1,6 @@
 import { db } from '@/lib/db';
 import { AppError, ErrorCodes } from '@/lib/api/errors';
+import { claimFreeTicket, hasEntryTicket, isPaidEvent } from '@/lib/tickets';
 
 export async function listUpcomingEvents(city?: string) {
   return db.communityEvent.findMany({
@@ -16,13 +17,19 @@ export async function listUpcomingEvents(city?: string) {
 }
 
 export async function rsvpToEvent(userId: string, eventId: string, status: 'GOING' | 'INTERESTED' = 'GOING') {
-  const event = await db.communityEvent.findUnique({
-    where: { id: eventId },
-    include: { _count: { select: { rsvps: true } } },
-  });
+  const event = await db.communityEvent.findUnique({ where: { id: eventId } });
   if (!event) throw new AppError(ErrorCodes.NOT_FOUND, 'Event not found', 404);
-  if (event.maxAttendees && event._count.rsvps >= event.maxAttendees) {
-    throw new AppError(ErrorCodes.CONFLICT, 'Event is full', 409);
+
+  if (status === 'GOING') {
+    // Going means holding a ticket: a free event issues one (taking a seat), a
+    // paid one must already have been bought.
+    if (isPaidEvent(event)) {
+      if (!(await hasEntryTicket(userId, eventId))) {
+        throw new AppError(ErrorCodes.PAYMENT_REQUIRED, 'Buy a ticket to go to this event', 402);
+      }
+    } else {
+      await claimFreeTicket(userId, eventId);
+    }
   }
 
   return db.eventRsvp.upsert({
@@ -65,6 +72,8 @@ export async function createCommunityEvent(data: {
   category: string;
   startsAt: Date;
   maxAttendees?: number;
+  priceMinor?: number;
+  currency?: string;
 }) {
   return db.communityEvent.create({ data });
 }
@@ -79,6 +88,8 @@ export async function updateCommunityEvent(
     category: string;
     startsAt: Date;
     maxAttendees: number | null;
+    priceMinor: number | null;
+    currency: string | null;
   }>,
 ) {
   const event = await db.communityEvent.findUnique({ where: { id: eventId } });
@@ -89,5 +100,15 @@ export async function updateCommunityEvent(
 export async function deleteCommunityEvent(eventId: string) {
   const event = await db.communityEvent.findUnique({ where: { id: eventId } });
   if (!event) throw new AppError(ErrorCodes.NOT_FOUND, 'Event not found', 404);
+  // Deleting cascades to orders, which would erase the record of money taken.
+  // Refund the paid orders first (or keep the event).
+  const paid = await db.eventOrder.count({ where: { eventId, status: 'PAID' } });
+  if (paid > 0) {
+    throw new AppError(
+      ErrorCodes.CONFLICT,
+      `${paid} paid order(s) must be refunded before this event can be deleted`,
+      409,
+    );
+  }
   await db.communityEvent.delete({ where: { id: eventId } });
 }

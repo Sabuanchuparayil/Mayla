@@ -1,3 +1,4 @@
+import { logger } from '@/lib/logger';
 import Redis from 'ioredis';
 
 const globalForRedis = globalThis as unknown as { redis?: Redis };
@@ -15,7 +16,7 @@ function createRedisClient(): Redis {
         maxRetriesPerRequest: null,
       });
 
-  client.on('error', (err) => console.error('[Redis] Error:', err));
+  client.on('error', (err) => logger.error({ err }, 'redis error'));
 
   return client;
 }

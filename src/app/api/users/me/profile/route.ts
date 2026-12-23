@@ -8,12 +8,10 @@ import { profileUpdateSchema } from '@/lib/validators/profile';
 import { syncTravelLocation } from '@/lib/geo';
 import { computeProfileCompleteness, getCompletenessHints } from '@/lib/profile/completeness';
 import { getUserTier, tierFeatures } from '@/lib/subscription';
-import {
-  parseBlurredPhotoIndices,
-  resolveBlurredPhotoIndices,
-  sanitizeBlurredPhotoIndices,
-} from '@/lib/photo-privacy';
+import { resolveBlurredPhotoIndices, sanitizeBlurredPhotoIndices } from '@/lib/photo-privacy';
 import { db } from '@/lib/db';
+import { ramadanAround } from '@/lib/ramadan';
+import { canonicalLanguages } from '@/lib/constants/languages';
 
 function parseJsonArray(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
@@ -58,7 +56,7 @@ export async function GET(request: Request) {
       profile: {
         ...profile,
         interests: parseJsonArray(profile.interests),
-        languages: parseJsonArray(profile.languages),
+        languages: canonicalLanguages(parseJsonArray(profile.languages)),
         lifestyle: parseJsonArray(profile.lifestyle),
         photos,
         personalityPrompts: parsePrompts(profile.personalityPrompts),
@@ -93,6 +91,8 @@ export async function PATCH(request: Request) {
       throw new AppError(ErrorCodes.FORBIDDEN, 'Upgrade to Gold for photo privacy controls', 403);
     }
 
+    // Answering the Ramadan prompt, either way, settles it for this Ramadan.
+    const ramadanYear = ramadanAround(new Date(), 30)?.year ?? new Date().getUTCFullYear();
     const existing = await db.profile.findUnique({ where: { userId: user.id } });
     const nextPhotos = body.photos ?? parseJsonArray(existing?.photos);
     const nextBlurred =
@@ -153,6 +153,7 @@ export async function PATCH(request: Request) {
         ...(body.travelModeEnabled !== undefined ? { travelModeEnabled: body.travelModeEnabled } : {}),
         ...(body.travelCity !== undefined ? { travelCity: body.travelCity } : {}),
         ...(body.profilePaused !== undefined ? { profilePaused: body.profilePaused } : {}),
+        ...(body.ramadanMode !== undefined ? { ramadanMode: body.ramadanMode, ramadanChoiceYear: ramadanYear } : {}),
         ...(body.incognitoMode !== undefined ? { incognitoMode: body.incognitoMode } : {}),
         ...(body.ladiesFirstMessaging !== undefined ? { ladiesFirstMessaging: body.ladiesFirstMessaging } : {}),
         ...(body.dreamDates !== undefined ? { dreamDates: body.dreamDates } : {}),

@@ -1,6 +1,6 @@
 export const dynamic = 'force-dynamic';
 
-import { handleApiError } from '@/lib/api/errors';
+import { handleApiError, AppError, ErrorCodes } from '@/lib/api/errors';
 import { apiSuccess, toSafeUser } from '@/lib/api/response';
 import { parseBody } from '@/lib/api/validate';
 import { requireCurrentUser } from '@/lib/auth/guard';
@@ -11,9 +11,11 @@ import { onboardingProfileSchema } from '@/lib/validators/profile';
 import { clearAuthCookies, getRefreshTokenFromCookies } from '@/lib/auth/cookies';
 import { revokeRefreshToken } from '@/lib/auth/session';
 import { verifyRefreshToken } from '@/lib/auth/jwt';
-import { ensureSubscription } from '@/lib/subscription';
-import { applyReferralCode, completeReferralForUser, ensureReferralCode } from '@/lib/referral';
-import { joinSquadByCode } from '@/lib/squad';
+import { applyReferralCode } from '@/lib/referral';
+import { evaluateCityGate, minVerifiedWomenPerCity, type CityGateResult } from '@/lib/city-gate';
+import { admitUsers, admitWaitlistedMenInUserCity, type AdmissionContext } from '@/lib/admission';
+import { track } from '@/lib/analytics';
+import { eraseUserData } from '@/lib/account-deletion';
 import { db } from '@/lib/db';
 
 export async function GET(request: Request) {
@@ -35,6 +37,9 @@ export async function PATCH(request: Request) {
       data: {
         ...(body.name !== undefined ? { name: body.name } : {}),
         ...(body.avatarUrl !== undefined ? { avatarUrl: body.avatarUrl } : {}),
+        ...(body.shareNameInInvites !== undefined
+          ? { shareNameInInvites: body.shareNameInInvites }
+          : {}),
       },
     });
 
@@ -57,9 +62,26 @@ export async function PUT(request: Request) {
     const currentUser = await requireCurrentUser(request);
     const raw = await request.json();
 
+    // One context for both onboarding payloads, so the audit row stays identical
+    // whichever shape reaches admission.
+    const admissionContext: AdmissionContext = {
+      origin: 'onboarding',
+      ip: getClientIp(request),
+      userAgent: request.headers.get('user-agent') ?? undefined,
+    };
+
     // Support legacy single-name onboarding
     const legacy = onboardingSchema.safeParse(raw);
     if (legacy.success && !raw.birthDate && !raw.relationshipGoal) {
+      // This payload carries no gender or city, so the city gate cannot judge it
+      // and would be a way around it. With the gate on, the full form is required.
+      if (minVerifiedWomenPerCity() > 0) {
+        throw new AppError(
+          ErrorCodes.VALIDATION_ERROR,
+          'Complete your profile, including your city, to continue',
+          422,
+        );
+      }
       const body = legacy.data;
       const user = await db.user.update({
         where: { id: currentUser.id },
@@ -76,27 +98,38 @@ export async function PUT(request: Request) {
         update: { displayName: body.name },
       });
 
-      await ensureSubscription(user.id);
-      await ensureReferralCode(user.id);
-      await createAuditLog({
-        userId: user.id,
-        action: AuditActions.ONBOARDING_COMPLETE,
-        resource: 'onboarding',
-        ip: getClientIp(request),
-        userAgent: request.headers.get('user-agent') ?? undefined,
-      });
+      // The same steps a full finish takes; this payload has no gender, so it
+      // cannot say who this person should be shown.
+      await admitUsers([{ userId: user.id }], admissionContext);
 
       return apiSuccess({ user: toSafeUser(user) });
     }
 
     const body = parseBody(onboardingProfileSchema, raw);
 
+    // Men are only admitted to a city once it has enough verified women. The gate
+    // is off unless CITY_GATE_MIN_WOMEN is set.
+    if (minVerifiedWomenPerCity() > 0 && body.gender === 'MALE' && !body.city?.trim()) {
+      throw new AppError(
+        ErrorCodes.VALIDATION_ERROR,
+        'Choose your city so we can keep the local balance right',
+        422,
+        { field: 'city' },
+      );
+    }
+
+    // Someone already in the app is never sent back to the queue — not by
+    // re-submitting the form, not by the threshold being raised later.
+    const cityGate: CityGateResult = currentUser.onboardingCompleted
+      ? { allowed: true }
+      : await evaluateCityGate(body.city, body.gender, currentUser.id);
+
     const user = await db.user.update({
       where: { id: currentUser.id },
       data: {
         name: body.name,
         avatarUrl: body.avatarUrl ?? null,
-        onboardingCompleted: true,
+        onboardingCompleted: cityGate.allowed,
       },
     });
 
@@ -107,8 +140,8 @@ export async function PUT(request: Request) {
         displayName: body.name,
         birthDate: new Date(body.birthDate),
         gender: body.gender,
-        nationality: body.nationality,
-        languages: body.languages,
+        nationality: body.nationality ?? null,
+        languages: body.languages ?? [],
         education: body.education ?? null,
         jobTitle: body.jobTitle ?? null,
         industry: body.industry ?? null,
@@ -116,7 +149,7 @@ export async function PUT(request: Request) {
         lifestyle: body.lifestyle ?? [],
         interests: body.interests ?? [],
         personalityPrompts: body.personalityPrompts ?? [],
-        photos: body.photos ?? [],
+        photos: body.photos,
         smoking: body.smoking ?? null,
         drinking: body.drinking ?? null,
         exercise: body.exercise ?? null,
@@ -124,68 +157,73 @@ export async function PUT(request: Request) {
         city: body.city ?? null,
         country: body.country ?? 'AE',
       },
+      // Only what was sent: the short signup form must not erase answers a
+      // returning (e.g. waitlisted) person already gave through the long one.
       update: {
         displayName: body.name,
         birthDate: new Date(body.birthDate),
         gender: body.gender,
-        nationality: body.nationality,
-        languages: body.languages,
-        education: body.education ?? null,
-        jobTitle: body.jobTitle ?? null,
-        industry: body.industry ?? null,
         relationshipGoal: body.relationshipGoal,
-        lifestyle: body.lifestyle ?? [],
-        interests: body.interests ?? [],
-        personalityPrompts: body.personalityPrompts ?? [],
-        photos: body.photos ?? [],
-        smoking: body.smoking ?? null,
-        drinking: body.drinking ?? null,
-        exercise: body.exercise ?? null,
-        height: body.height ?? null,
-        city: body.city ?? null,
-        country: body.country ?? 'AE',
+        photos: body.photos,
+        ...(body.nationality !== undefined ? { nationality: body.nationality } : {}),
+        ...(body.languages !== undefined ? { languages: body.languages } : {}),
+        ...(body.education !== undefined ? { education: body.education } : {}),
+        ...(body.jobTitle !== undefined ? { jobTitle: body.jobTitle } : {}),
+        ...(body.industry !== undefined ? { industry: body.industry } : {}),
+        ...(body.lifestyle !== undefined ? { lifestyle: body.lifestyle } : {}),
+        ...(body.interests !== undefined ? { interests: body.interests } : {}),
+        ...(body.personalityPrompts !== undefined ? { personalityPrompts: body.personalityPrompts } : {}),
+        ...(body.smoking !== undefined ? { smoking: body.smoking } : {}),
+        ...(body.drinking !== undefined ? { drinking: body.drinking } : {}),
+        ...(body.exercise !== undefined ? { exercise: body.exercise } : {}),
+        ...(body.height !== undefined ? { height: body.height } : {}),
+        ...(body.city !== undefined ? { city: body.city } : {}),
+        ...(body.country !== undefined ? { country: body.country } : {}),
       },
     });
 
-    await db.userPreference.upsert({
-      where: { userId: user.id },
-      create: {
-        userId: user.id,
-        genderPref: body.gender === 'MALE' ? ['FEMALE'] : body.gender === 'FEMALE' ? ['MALE'] : [],
-      },
-      update: {
-        genderPref: body.gender === 'MALE' ? ['FEMALE'] : body.gender === 'FEMALE' ? ['MALE'] : [],
-      },
-    });
+    if (!cityGate.allowed) {
+      // The profile is saved so nothing is lost; the user just stays out of
+      // discovery until the city's ratio supports another man.
+      await db.waitlistEntry.upsert({
+        where: { userId: user.id },
+        create: { userId: user.id, city: cityGate.city, gender: body.gender },
+        update: { city: cityGate.city },
+      });
 
-    await ensureSubscription(user.id);
-
-    if (body.referralCode) {
-      try {
-        await applyReferralCode(user.id, body.referralCode);
-      } catch {
-        // ignore invalid/expired codes at onboarding
+      // The invite code is given once, with the form. Record it now so a man the
+      // sweep lets in later still counts for whoever invited him.
+      if (body.referralCode) {
+        try {
+          await applyReferralCode(user.id, body.referralCode);
+        } catch {
+          // An invalid or already-used code is ignored, as it is on admission.
+        }
       }
+
+      track(user.id, 'waitlisted', { city: cityGate.city, position: cityGate.position, referralCode: body.referralCode });
+      return apiSuccess({ user: toSafeUser(user), waitlist: cityGate }, { status: 202 });
     }
 
-    await completeReferralForUser(user.id);
-    await ensureReferralCode(user.id);
+    // The same steps a swept-in man gets, so finishing the form and being let
+    // in by the queue cannot drift apart on what admission means.
+    await admitUsers(
+      [
+        {
+          userId: user.id,
+          gender: body.gender,
+          referralCode: body.referralCode,
+          squadCode: body.squadCode,
+        },
+      ],
+      admissionContext,
+    );
 
-    if (body.squadCode) {
-      try {
-        await joinSquadByCode(user.id, body.squadCode);
-      } catch {
-        // ignore invalid squad codes
-      }
+    // A woman finishing onboarding can open her city for the men waiting there,
+    // so admit them now instead of waiting for each to submit again.
+    if (body.gender === 'FEMALE') {
+      await admitWaitlistedMenInUserCity(user.id);
     }
-
-    await createAuditLog({
-      userId: user.id,
-      action: AuditActions.ONBOARDING_COMPLETE,
-      resource: 'onboarding',
-      ip: getClientIp(request),
-      userAgent: request.headers.get('user-agent') ?? undefined,
-    });
 
     return apiSuccess({ user: toSafeUser(user) });
   } catch (error) {
@@ -207,7 +245,7 @@ export async function DELETE(request: Request) {
       }
     }
 
-    await db.user.delete({ where: { id: user.id } });
+    await eraseUserData(user.id);
     await clearAuthCookies();
 
     return apiSuccess({ deleted: true });

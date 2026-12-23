@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    # The integration tests run against real PostGIS and Redis, not mocks: the
+    # discovery query, the locks and the idempotency keys only mean something there.
+    services:
+      postgres:
+        image: postgis/postgis:17-3.5-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: mayla_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d mayla_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      # Build-time placeholders only. The build must not reach a real database.
+      DATABASE_URL: postgresql://build:build@localhost:5432/build
+      REDIS_URL: redis://localhost:6379
+      MONGODB_URL: mongodb://localhost:27017/build
+      JWT_SECRET: build_time_dummy_secret_key_32chars!!
+      JWT_REFRESH_SECRET: build_time_dummy_refresh_key_32chars!
+      NEXT_PUBLIC_APP_URL: http://localhost:3000
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Generate Prisma client
+        run: npx prisma generate
+
+      - name: Typecheck
+        run: npm run type-check
+
+      - name: Lint
+        run: npx eslint .
+
+      - name: Tests
+        run: |
+          npx prisma migrate deploy
+          npm test
+        env:
+          DATABASE_URL: postgresql://postgres@localhost:5432/mayla_test
+
+      - name: Build
+        run: npm run build
+
+      # The image runs a bundled server beside Next's standalone output. Boot
+      # that exact layout (no tsx, no src/, no repo node_modules) before the dev
+      # smoke test below, which starts from a clean .next and would delete it.
+      - name: Bundle server
+        run: npm run build:server
+
+      - name: Production bundle smoke test
+        run: npm run test:smoke:prod
+
+      # Boots the documented dev command and requires /api/health to answer.
+      # Catches startup-only crashes (e.g. a fake AsyncLocalStorage from
+      # importing next/server before Next prepares) that build and lint miss.
+      - name: Dev server smoke test
+        run: npm run test:smoke

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>;
@@ -23,10 +23,25 @@ function ShareIcon({ className }: { className?: string }) {
   );
 }
 
+const subscribeToBrowser = () => () => {};
+
 export function PwaRegister() {
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-  const [showBanner, setShowBanner] = useState(false);
-  const [isIos, setIsIos] = useState(false);
+  const [installed, setInstalled] = useState(false);
+  const [dismissedNow, setDismissedNow] = useState(false);
+
+  // Capability and dismissal state live outside React (navigator, sessionStorage),
+  // so they are read through useSyncExternalStore. The server snapshots keep the
+  // banner out of the SSR output and the real values arrive after hydration.
+  const isIos = useSyncExternalStore(subscribeToBrowser, isIosSafari, () => false);
+  const dismissedBefore = useSyncExternalStore(
+    subscribeToBrowser,
+    () => sessionStorage.getItem('pwa-dismissed') === '1',
+    () => true,
+  );
+
+  const showBanner =
+    !installed && !dismissedNow && !dismissedBefore && (isIos || installPrompt !== null);
 
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return;
@@ -45,25 +60,15 @@ export function PwaRegister() {
   }, []);
 
   useEffect(() => {
-    const dismissed = sessionStorage.getItem('pwa-dismissed');
-    if (dismissed) return;
-
-    if (isIosSafari()) {
-      setIsIos(true);
-      setShowBanner(true);
-      return;
-    }
-
     const handler = (e: Event) => {
       e.preventDefault();
       setInstallPrompt(e as BeforeInstallPromptEvent);
-      setShowBanner(true);
     };
 
     window.addEventListener('beforeinstallprompt', handler);
 
     const installedHandler = () => {
-      setShowBanner(false);
+      setInstalled(true);
       setInstallPrompt(null);
     };
     window.addEventListener('appinstalled', installedHandler);
@@ -74,20 +79,20 @@ export function PwaRegister() {
     };
   }, []);
 
-  const handleInstall = useCallback(async () => {
+  async function handleInstall() {
     if (!installPrompt) return;
     await installPrompt.prompt();
     const { outcome } = await installPrompt.userChoice;
     if (outcome === 'accepted') {
-      setShowBanner(false);
+      setInstalled(true);
     }
     setInstallPrompt(null);
-  }, [installPrompt]);
+  }
 
-  const handleDismiss = useCallback(() => {
-    setShowBanner(false);
+  function handleDismiss() {
     sessionStorage.setItem('pwa-dismissed', '1');
-  }, []);
+    setDismissedNow(true);
+  }
 
   if (!showBanner) return null;
 

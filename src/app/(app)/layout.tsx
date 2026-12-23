@@ -7,7 +7,7 @@ import { LocaleProvider } from '@/hooks/use-locale';
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requireServerUser();
   const headersList = await headers();
-  const pathname = headersList.get('x-pathname') ?? '/dashboard';
+  const pathname = headersList.get('x-pathname') ?? '/discover';
 
   await requireOnboardingComplete(user, pathname);
 

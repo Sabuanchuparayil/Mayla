@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { cn } from '@/lib/utils';
+import { photoUrl } from '@/lib/photo-url';
 import { countLockedPhotos, isPhotoBlurred } from '@/lib/photo-privacy';
 
 type ProfilePhotoGalleryProps = {
@@ -56,7 +57,7 @@ export function ProfilePhotoGallery({
     <div className={cn('relative overflow-hidden', mainClassName, className)}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
-        src={current}
+        src={photoUrl(current, 'card')}
         alt={`${displayName}'s photo ${index + 1} of ${photos.length}`}
         className={cn('h-full w-full object-cover transition-all duration-300', blurCurrent && 'scale-105 blur-xl')}
       />

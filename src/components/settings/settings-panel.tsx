@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -15,7 +15,9 @@ import {
 } from '@/components/settings/privacy-panel';
 import { SafetyCenter } from '@/components/settings/safety-center';
 import { ReferralDashboard } from '@/components/referral/referral-dashboard';
+import { RamadanPanel } from '@/components/settings/ramadan-panel';
 import { SquadPanel } from '@/components/referral/squad-panel';
+import { StorePanel } from '@/components/billing/store-panel';
 import { apiFetch } from '@/lib/api/client';
 import { useLocale } from '@/hooks/use-locale';
 
@@ -23,30 +25,34 @@ export function SettingsPanel() {
   const { t, locale: appLocale, setLocale: setAppLocale } = useLocale();
   const [tier, setTier] = useState('FREE');
   const [swipesUsed, setSwipesUsed] = useState(0);
-  const [swipeLimit, setSwipeLimit] = useState<number | null>(5);
+  const [swipeLimit, setSwipeLimit] = useState<number | null>(20);
   const [travelMode, setTravelMode] = useState(false);
   const [travelCity, setTravelCity] = useState('');
   const [message, setMessage] = useState('');
   const [locale, setLocale] = useState('en');
 
-  useEffect(() => {
-    apiFetch<{ tier: string; swipesUsedToday: number; swipeLimit: number | null }>(
+  const loadSubscription = useCallback(async () => {
+    const r = await apiFetch<{ tier: string; swipesUsedToday: number; swipeLimit: number | null }>(
       '/api/billing/subscription',
-    ).then((r) => {
-      if (r.success) {
-        setTier(r.data.tier);
-        setSwipesUsed(r.data.swipesUsedToday);
-        setSwipeLimit(r.data.swipeLimit);
-      }
-    });
+    );
+    if (r.success) {
+      setTier(r.data.tier);
+      setSwipesUsed(r.data.swipesUsedToday);
+      setSwipeLimit(r.data.swipeLimit);
+    }
   }, []);
 
-  async function startCheckout(plan: 'GOLD' | 'PLATINUM') {
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- initial fetch on mount
+    void loadSubscription();
+  }, [loadSubscription]);
+
+  async function startCheckout(plan: 'GOLD' | 'PLATINUM', billing: 'WEEKLY' | 'MONTHLY') {
     const result = await apiFetch<{ message: string; checkoutUrl?: string | null; mock?: boolean }>(
       '/api/billing/checkout',
       {
         method: 'POST',
-        body: JSON.stringify({ tier: plan }),
+        body: JSON.stringify({ tier: plan, plan: billing }),
       },
     );
     if (result.success) {
@@ -55,8 +61,9 @@ export function SettingsPanel() {
         return;
       }
       setMessage(result.data.message);
-      setTier(plan);
-      setSwipeLimit(null);
+      await loadSubscription();
+    } else {
+      setMessage(result.error.message);
     }
   }
 
@@ -67,8 +74,7 @@ export function SettingsPanel() {
     const result = await apiFetch<{ message: string }>('/api/billing/cancel', { method: 'POST' });
     if (result.success) {
       setMessage(result.data.message);
-      setTier('FREE');
-      setSwipeLimit(5);
+      await loadSubscription();
     }
   }
 
@@ -92,7 +98,13 @@ export function SettingsPanel() {
 
   async function deleteAccount() {
     if (!confirm('Delete your account permanently? This cannot be undone.')) return;
-    await apiFetch('/api/users/me', { method: 'DELETE' });
+    const result = await apiFetch('/api/users/me', { method: 'DELETE' });
+    if (!result.success) {
+      // Erasure removes photos and messages as well; if any step failed the
+      // account is still intact, so say so and let them try again.
+      setMessage('We could not finish deleting your account. It is still active — please try again.');
+      return;
+    }
     window.location.href = '/login';
   }
 
@@ -121,30 +133,23 @@ export function SettingsPanel() {
           ) : null}
         </div>
         <div className="flex flex-wrap gap-3">
-          <Button variant="outline" onClick={() => void startCheckout('GOLD')}>
-            <svg viewBox="0 0 24 24" fill="currentColor" className="h-4 w-4 text-amber-500">
-              <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
-            </svg>
-            {t('upgradeGold')}
-          </Button>
-          <Button variant="secondary" onClick={() => void startCheckout('PLATINUM')}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="h-4 w-4">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M9.813 15.904 9 18.75l-.813-2.846a4.5 4.5 0 0 0-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 0 0 3.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 0 0 3.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 0 0-3.09 3.09Z" />
-            </svg>
-            {t('upgradePlatinum')}
-          </Button>
           {tier !== 'FREE' ? (
             <Button variant="outline" onClick={() => void cancelSubscription()}>
               {t('cancelSubscription')}
             </Button>
           ) : null}
         </div>
+        <StorePanel onCheckout={startCheckout} />
       </Card>
 
       <ReferralDashboard />
-      <SquadPanel />
+      <div id="squads">
+        <SquadPanel />
+      </div>
 
       <PreferencesPanel />
+
+      <RamadanPanel />
 
       <Card>
         <CardHeader title={t('privacyControls')} description="Pause, incognito, and photo privacy" />

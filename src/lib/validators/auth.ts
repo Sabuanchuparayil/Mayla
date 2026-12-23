@@ -30,6 +30,7 @@ export const refreshSchema = z.object({
 export const updateProfileSchema = z.object({
   name: z.string().min(1).max(100).optional(),
   avatarUrl: z.string().url().max(2048).nullable().optional(),
+  shareNameInInvites: z.boolean().optional(),
 });
 
 export const onboardingSchema = z.object({

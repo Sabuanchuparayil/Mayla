@@ -1,48 +1,35 @@
+import { captureException } from '@/lib/monitoring';
+import { LANGUAGES, detectLanguageFromScript } from '@/lib/constants/languages';
+
+// Target codes are the stored language codes (see constants/languages.ts), so a
+// reader's primary language can be passed straight through.
 const PHRASES: Record<string, Record<string, string>> = {
-  hello: { en: 'hello', ar: 'مرحبا', ru: 'привет', es: 'hola', tl: 'kumusta' },
-  hi: { en: 'hi', ar: 'أهلا', ru: 'привет', es: 'hola', tl: 'kumusta' },
-  thanks: { en: 'thanks', ar: 'شكرا', ru: 'спасибо', es: 'gracias', tl: 'salamat' },
-  'thank you': { en: 'thank you', ar: 'شكرا لك', ru: 'спасибо', es: 'gracias', tl: 'salamat' },
-  'good morning': { en: 'good morning', ar: 'صباح الخير', ru: 'доброе утро', es: 'buenos días', tl: 'magandang umaga' },
-  'good evening': { en: 'good evening', ar: 'مساء الخير', ru: 'добрый вечер', es: 'buenas tardes', tl: 'magandang gabi' },
-  'how are you': { en: 'how are you', ar: 'كيف حالك', ru: 'как дела', es: 'cómo estás', tl: 'kumusta ka' },
-  yes: { en: 'yes', ar: 'نعم', ru: 'да', es: 'sí', tl: 'oo' },
-  no: { en: 'no', ar: 'لا', ru: 'нет', es: 'no', tl: 'hindi' },
+  hello: { en: 'hello', ar: 'مرحبا', ru: 'привет', es: 'hola', fil: 'kumusta' },
+  hi: { en: 'hi', ar: 'أهلا', ru: 'привет', es: 'hola', fil: 'kumusta' },
+  thanks: { en: 'thanks', ar: 'شكرا', ru: 'спасибо', es: 'gracias', fil: 'salamat' },
+  'thank you': { en: 'thank you', ar: 'شكرا لك', ru: 'спасибо', es: 'gracias', fil: 'salamat' },
+  'good morning': { en: 'good morning', ar: 'صباح الخير', ru: 'доброе утро', es: 'buenos días', fil: 'magandang umaga' },
+  'good evening': { en: 'good evening', ar: 'مساء الخير', ru: 'добрый вечер', es: 'buenas tardes', fil: 'magandang gabi' },
+  'how are you': { en: 'how are you', ar: 'كيف حالك', ru: 'как дела', es: 'cómo estás', fil: 'kumusta ka' },
+  yes: { en: 'yes', ar: 'نعم', ru: 'да', es: 'sí', fil: 'oo' },
+  no: { en: 'no', ar: 'لا', ru: 'нет', es: 'no', fil: 'hindi' },
 };
 
-const LANG_LABELS: Record<string, string> = {
-  en: 'English',
-  ar: 'Arabic',
-  ru: 'Russian',
-  es: 'Spanish',
-  tl: 'Filipino',
-};
+const LANG_LABELS: Record<string, string> = Object.fromEntries(LANGUAGES.map((l) => [l.code, l.label]));
 
-const GOOGLE_LANG: Record<string, string> = {
-  en: 'en',
-  ar: 'ar',
-  ru: 'ru',
-  es: 'es',
-  tl: 'fil',
-};
+/** Google accepts every stored code except the catch-all "other". */
+const GOOGLE_LANG: Record<string, string> = Object.fromEntries(
+  LANGUAGES.filter((l) => l.code !== 'other').map((l) => [l.code, l.code]),
+);
 
+/** DeepL covers fewer languages; anything else falls through to Google. */
 const DEEPL_LANG: Record<string, string> = {
-  en: 'EN',
-  ar: 'AR',
-  ru: 'RU',
-  es: 'ES',
+  en: 'EN', ar: 'AR', ru: 'RU', es: 'ES', fr: 'FR', de: 'DE', tr: 'TR', zh: 'ZH',
 };
-
-function detectSourceLang(text: string): string {
-  if (/[\u0600-\u06FF]/.test(text)) return 'ar';
-  if (/[\u0400-\u04FF]/.test(text)) return 'ru';
-  if (/[¿¡ñáéíóúü]/i.test(text)) return 'es';
-  return 'en';
-}
 
 function mockTranslate(text: string, targetLang: string) {
   const trimmed = text.trim();
-  const sourceLang = detectSourceLang(trimmed);
+  const sourceLang = detectLanguageFromScript(trimmed) ?? 'en';
   if (sourceLang === targetLang) {
     return { original: text, translated: trimmed, targetLang, mock: true as const };
   }
@@ -122,8 +109,9 @@ export async function translateText(
     return { original: text, translated: text, targetLang, mock: true };
   }
 
-  const sourceLang = detectSourceLang(trimmed);
-  if (sourceLang === targetLang) {
+  // Script alone can only rule a language in, never out: Latin text could be
+  // English or French, so only a confident match skips the provider.
+  if (detectLanguageFromScript(trimmed) === targetLang) {
     return { original: text, translated: trimmed, targetLang, mock: false };
   }
 
@@ -138,7 +126,7 @@ export async function translateText(
       return { original: text, translated: google, targetLang, mock: false };
     }
   } catch (error) {
-    console.error('[Translation] provider error:', error);
+    captureException(error, { where: 'translation provider' });
   }
 
   return mockTranslate(text, targetLang);

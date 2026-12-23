@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { getServerUser } from '@/lib/auth/server';
 import { Button } from '@/components/ui/button';
 import { MaylaIcon } from '@/components/ui/mayla-icon';
@@ -60,7 +61,7 @@ export default async function HomePage() {
           </div>
           <div className="flex items-center gap-3">
             {user ? (
-              <Button href="/dashboard">Dashboard</Button>
+              <Button href="/discover">Open Mayla</Button>
             ) : (
               <>
                 <Button href="/verify" variant="ghost" size="sm">
@@ -163,7 +164,7 @@ export default async function HomePage() {
           <span className="h-4 w-px bg-warm-300" />
           <span className="flex items-center gap-1.5">
             <MaylaIcon className="h-5 w-5" />
-            100% real profiles
+            Verified profiles only
           </span>
           <span className="h-4 w-px bg-warm-300" />
           <span className="flex items-center gap-1.5">
@@ -175,6 +176,10 @@ export default async function HomePage() {
 
       {/* Footer */}
       <footer className="border-t border-warm-200/50 py-8 text-center text-sm text-muted-foreground/50 dark:border-warm-400/10">
+        <nav aria-label="Policies" className="mb-3 flex justify-center gap-5">
+          <Link href="/safety" className="hover:text-foreground">Safety</Link>
+          <Link href="/privacy" className="hover:text-foreground">Privacy</Link>
+        </nav>
         <p>&copy; {new Date().getFullYear()} Mayla. Made with love for the Middle East.</p>
       </footer>
     </div>

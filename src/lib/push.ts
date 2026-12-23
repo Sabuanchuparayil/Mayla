@@ -1,3 +1,4 @@
+import { logger } from '@/lib/logger';
 import webpush from 'web-push';
 import { db } from '@/lib/db';
 
@@ -20,7 +21,7 @@ function configureVapid(): boolean {
 export function isPushMockMode(): boolean {
   if (!configureVapid()) {
     if (process.env.NODE_ENV === 'production') {
-      console.warn('[push] VAPID keys not configured — push notifications disabled in production');
+      logger.warn('VAPID keys not configured — push notifications disabled in production');
     }
     return true;
   }
@@ -58,7 +59,7 @@ export async function sendPushToUser(
   if (subs.length === 0) return { sent: 0 };
 
   if (isPushMockMode()) {
-    console.info('[push]', userId, payload.title, payload.body);
+    logger.info({ userId, title: payload.title }, 'push (mock mode, not sent)');
     return { sent: subs.length, mock: true };
   }
 
@@ -82,7 +83,7 @@ export async function sendPushToUser(
         if (status === 404 || status === 410) {
           await removePushSubscription(userId, sub.endpoint);
         }
-        console.error('[push] send failed', userId, status, error);
+        logger.warn({ err: error, userId, status }, 'push send failed');
       }
     }),
   );

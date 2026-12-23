@@ -163,6 +163,12 @@
   }
 }
 
+/* Keyboard users must always be able to see where they are. */
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
 /* ── Global Styles ───────────────────────────────────────────── */
 
 body {

@@ -2,11 +2,6 @@ import { db } from '@/lib/db';
 import { getUserTier, tierFeatures } from '@/lib/subscription';
 import { relationshipGoalLabel } from '@/lib/constants/profile-options';
 
-function parseJsonArray(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  return value.filter((v): v is string => typeof v === 'string');
-}
-
 export type LookingForYouEntry = {
   userId: string;
   displayName: string;

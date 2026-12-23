@@ -7,6 +7,7 @@ const CONTENT_TYPE_EXT: Record<string, string> = {
   'image/jpeg': 'jpg',
   'image/png': 'png',
   'image/webp': 'webp',
+  'image/gif': 'gif',
   'image/heic': 'heic',
 };
 
@@ -14,7 +15,7 @@ function extensionForContentType(contentType: string): string {
   return CONTENT_TYPE_EXT[contentType] ?? 'bin';
 }
 
-function useMockUpload(): boolean {
+function isMockUpload(): boolean {
   if (process.env.MOCK_UPLOAD === 'true') return true;
   if (process.env.MOCK_UPLOAD === 'false') return false;
   return (
@@ -39,7 +40,7 @@ export async function createUploadPresign(
   const key = `uploads/${userId}/${folder}/${randomUUID()}.${ext}`;
   const expiresIn = 3600;
 
-  if (useMockUpload()) {
+  if (isMockUpload()) {
     return {
       key,
       uploadUrl: null,

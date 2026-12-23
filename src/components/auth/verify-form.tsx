@@ -50,7 +50,7 @@ export function VerifyForm() {
       setError(result.error.message);
       return;
     }
-    router.push(result.data.user.onboardingCompleted ? '/dashboard' : '/onboarding');
+    router.push(result.data.user.onboardingCompleted ? '/discover' : '/onboarding');
     router.refresh();
   }
 

@@ -2,7 +2,6 @@
 
 import { Suspense } from 'react';
 import { DateRequestInbox } from '@/components/discover/date-request-inbox';
-import { LikesYouInbox } from '@/components/discover/likes-you-inbox';
 import { LookingForYouPanel } from '@/components/discover/looking-for-you-panel';
 import { DailyPicks } from '@/components/discover/daily-picks';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -24,9 +23,6 @@ export function DiscoverSecondaryPanels() {
       </Suspense>
       <Suspense fallback={<PanelSkeleton />}>
         <LookingForYouPanel />
-      </Suspense>
-      <Suspense fallback={<PanelSkeleton />}>
-        <LikesYouInbox />
       </Suspense>
       <div>
         <h2 className="mb-3 text-sm font-semibold text-muted-foreground">Date Requests</h2>

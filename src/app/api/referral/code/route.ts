@@ -21,7 +21,7 @@ export async function PATCH(request: Request) {
   try {
     const user = await requireCurrentUser(request);
     const body = parseBody(customizeReferralCodeSchema, await request.json());
-    const code = await customizeReferralCode(user.id, body.code);
+    await customizeReferralCode(user.id, body.code);
     const stats = await getReferralStats(user.id);
     return apiSuccess(stats);
   } catch (error) {

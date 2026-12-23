@@ -1,3 +1,4 @@
+import { languageLabel, sharedLanguages } from '@/lib/constants/languages';
 import type { RelationshipGoalValue } from '@/lib/constants/profile-options';
 import type { UserPreferences } from '@/lib/preferences';
 
@@ -85,8 +86,7 @@ function scorePreferenceMatch(
     checks.push(prefs.nationalities.includes(candidate.nationality));
   }
   if (prefs.languages.length > 0) {
-    const langs = candidate.languages ?? [];
-    checks.push(langs.some((l) => prefs.languages.includes(l)));
+    checks.push(sharedLanguages(candidate.languages ?? [], prefs.languages).length > 0);
   }
   if (prefs.relationshipGoals.length > 0 && candidate.relationshipGoal) {
     checks.push(prefs.relationshipGoals.includes(candidate.relationshipGoal as never));
@@ -150,12 +150,10 @@ export function computeCompatibility(
     reasons.push(`Shared lifestyle: ${sharedLifestyle.slice(0, 2).join(', ')}`);
   }
 
-  const sharedLangs = (viewer.languages ?? []).filter((l) =>
-    (candidate.languages ?? []).some((c) => c.toLowerCase() === l.toLowerCase()),
-  );
+  const sharedLangs = sharedLanguages(viewer.languages ?? [], candidate.languages ?? []);
   if (sharedLangs.length > 0) {
     breakdown.languageOverlap = Math.min(15, sharedLangs.length * 8);
-    reasons.push(`Both speak ${sharedLangs.slice(0, 2).join(' & ')}`);
+    reasons.push(`Both speak ${sharedLangs.slice(0, 2).map((code) => languageLabel(code)).join(' & ')}`);
   }
 
   if (viewer.relationshipGoal && candidate.relationshipGoal) {

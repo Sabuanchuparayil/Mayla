@@ -32,6 +32,6 @@ export async function requireOnboardingComplete(user: SafeUser, currentPath: str
     redirect('/onboarding');
   }
   if (user.onboardingCompleted && currentPath === '/onboarding') {
-    redirect('/dashboard');
+    redirect('/discover');
   }
 }

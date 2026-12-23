@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { CoachMark } from '@/components/ui/coach-mark';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -12,9 +13,10 @@ type SquadSummary = {
   name: string;
   code: string;
   memberCount: number;
+  womenCount: number;
   unlocked: boolean;
   boostActive: boolean;
-  role: 'OWNER' | 'MEMBER';
+  role: 'OWNER' | 'HOST' | 'MEMBER';
   inviteLink: string;
 };
 
@@ -37,8 +39,12 @@ const UNLOCK_AT = 3;
 export function SquadPanel() {
   const [squads, setSquads] = useState<SquadSummary[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [detail, setDetail] = useState<SquadDetail | null>(null);
-  const [feed, setFeed] = useState<DiscoverProfile[]>([]);
+  // Detail and feed are keyed by squad id, so switching squads derives the right
+  // data during render instead of clearing state inside an effect.
+  const [detailsBySquad, setDetailsBySquad] = useState<Record<string, SquadDetail>>({});
+  const [feedsBySquad, setFeedsBySquad] = useState<Record<string, DiscoverProfile[]>>({});
+  const detail = activeId ? detailsBySquad[activeId] ?? null : null;
+  const feed = activeId ? feedsBySquad[activeId] ?? [] : [];
   const [newName, setNewName] = useState('');
   const [joinCode, setJoinCode] = useState('');
   const [loading, setLoading] = useState(true);
@@ -46,28 +52,43 @@ export function SquadPanel() {
   async function loadSquads() {
     const r = await apiFetch<{ squads: SquadSummary[] }>('/api/squads');
     setLoading(false);
-    if (r.success) {
-      setSquads(r.data.squads);
-      if (r.data.squads[0] && !activeId) setActiveId(r.data.squads[0].id);
-    }
+    if (r.success) setSquads(r.data.squads);
   }
 
   useEffect(() => {
-    void loadSquads();
+    // The mount effect performs its own request and writes state only once the
+    // promise settles, so it never triggers a cascading render on mount.
+    let cancelled = false;
+    apiFetch<{ squads: SquadSummary[] }>('/api/squads').then((r) => {
+      if (cancelled) return;
+      setLoading(false);
+      if (!r.success) return;
+      setSquads(r.data.squads);
+      setActiveId((current) => current ?? r.data.squads[0]?.id ?? null);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
-    if (!activeId) {
-      setDetail(null);
-      setFeed([]);
-      return;
-    }
+    if (!activeId) return;
+    let cancelled = false;
+
     apiFetch<{ squad: SquadDetail }>(`/api/squads/${activeId}`).then((r) => {
-      if (r.success) setDetail(r.data.squad);
+      if (!cancelled && r.success) {
+        setDetailsBySquad((prev) => ({ ...prev, [activeId]: r.data.squad }));
+      }
     });
     apiFetch<{ feed: DiscoverProfile[] }>(`/api/squads/${activeId}?discover=1`).then((r) => {
-      if (r.success) setFeed(r.data.feed);
+      if (!cancelled && r.success) {
+        setFeedsBySquad((prev) => ({ ...prev, [activeId]: r.data.feed }));
+      }
     });
+
+    return () => {
+      cancelled = true;
+    };
   }, [activeId]);
 
   async function createSquad() {
@@ -101,9 +122,13 @@ export function SquadPanel() {
 
   return (
     <Card>
+      <CoachMark id="squads" title="What is a squad?">
+        A squad is your friend group on Mayla. When it reaches 3 members, with women in the
+        majority, you unlock Squad Discover: profiles your friends have vouched for.
+      </CoachMark>
       <CardHeader
         title="Your squad"
-        description="Bring your friend group — unlock Squad Discover when 3 members join."
+        description="Bring your friend group — Squad Discover unlocks at 3 members, with women in the majority."
       />
 
       <div className="space-y-4">
@@ -165,7 +190,8 @@ export function SquadPanel() {
               <div>
                 <h3 className="font-semibold">{detail.name}</h3>
                 <p className="text-xs text-muted-foreground">
-                  Code: <span className="font-mono">{detail.code}</span> · {detail.memberCount}/{UNLOCK_AT} to unlock
+                  Code: <span className="font-mono">{detail.code}</span> ·{' '}
+                  {detail.memberCount}/{UNLOCK_AT} members · {detail.womenCount} women
                 </p>
               </div>
               {detail.boostActive ? (
@@ -179,7 +205,9 @@ export function SquadPanel() {
               {detail.members.map((m) => (
                 <li key={m.userId} className="flex justify-between">
                   <span>{m.displayName}</span>
-                  <span className="text-xs text-muted-foreground">{m.role === 'OWNER' ? 'Owner' : 'Member'}</span>
+                  <span className="text-xs text-muted-foreground">
+                    {m.role === 'MEMBER' ? 'Member' : 'Host'}
+                  </span>
                 </li>
               ))}
             </ul>
@@ -194,6 +222,10 @@ export function SquadPanel() {
 
             {detail.unlocked ? (
               <div>
+                <CoachMark id="vouching" title="What does vouching do?">
+                  Vouching tells your squad you know someone and would recommend them. Vouched
+                  profiles show up first in everyone&apos;s Squad Discover.
+                </CoachMark>
                 <h4 className="mb-2 text-sm font-semibold">Squad Discover</h4>
                 {feed.length === 0 ? (
                   <p className="text-sm text-muted-foreground">No vouched profiles yet — like someone in Discover and vouch for them here.</p>
@@ -216,7 +248,8 @@ export function SquadPanel() {
             ) : (
               <p className="text-sm text-muted-foreground">
                 Squad challenge: invite {UNLOCK_AT - detail.memberCount} more friend
-                {UNLOCK_AT - detail.memberCount === 1 ? '' : 's'} this week to unlock Squad Discover for everyone.
+                {UNLOCK_AT - detail.memberCount === 1 ? '' : 's'} this week — and keep women in
+                the majority — to unlock Squad Discover for everyone.
               </p>
             )}
           </div>

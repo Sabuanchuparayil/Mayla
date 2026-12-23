@@ -6,6 +6,7 @@ import { Card } from '@/components/ui/card';
 import { ChipSelect } from '@/components/ui/chip-select';
 import { DiscoverCardSkeleton } from '@/components/ui/skeleton';
 import { apiFetch } from '@/lib/api/client';
+import type { CompatibilityBreakdown } from '@/lib/compatibility';
 import { RELATIONSHIP_GOALS } from '@/lib/constants/profile-options';
 import { MatchCelebration } from '@/components/discover/match-celebration';
 import { BlockReportModal } from '@/components/safety/block-report-modal';
@@ -39,7 +40,7 @@ type Profile = {
   gentlemanStars: number;
   dreamDates: string[];
   blurredPhotoIndices: number[];
-  scoreBreakdown?: import('@/lib/compatibility').CompatibilityBreakdown;
+  scoreBreakdown?: CompatibilityBreakdown;
 };
 
 type MatchResult = {
@@ -47,7 +48,7 @@ type MatchResult = {
   matchId?: string;
   compatibilityScore?: number;
   matchReasons?: string[];
-  scoreBreakdown?: import('@/lib/compatibility').CompatibilityBreakdown;
+  scoreBreakdown?: CompatibilityBreakdown;
 };
 
 type GiftCatalogItem = {
@@ -70,6 +71,7 @@ export function DiscoverFeed() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [index, setIndex] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [onBreak, setOnBreak] = useState(false);
   const [error, setError] = useState('');
   const [matchResult, setMatchResult] = useState<MatchResult | null>(null);
   const [swipeLimit, setSwipeLimit] = useState<number | null>(null);
@@ -94,35 +96,44 @@ export function DiscoverFeed() {
   const [undoTarget, setUndoTarget] = useState<{ profile: Profile; expiresAt: number } | null>(null);
   const swipingRef = useRef(false);
 
-  const loadFeed = useCallback(async (coords?: { lat: number; lng: number }) => {
-    setLoading(true);
-    setError('');
+  // The request and the state it produces are separate: `fetchFeed` is pure, and
+  // `applyFeedResult` is only ever invoked from a settled promise (a then-callback
+  // or an event handler), never synchronously while an effect is running.
+  const fetchFeed = useCallback((coords?: { lat: number; lng: number }) => {
     const qs = coords ? `?latitude=${coords.lat}&longitude=${coords.lng}` : '';
-    const result = await apiFetch<{
+    return apiFetch<{
       profiles: Profile[];
+      onRamadanBreak?: boolean;
       swipeLimit: number | null;
       swipesUsedToday: number;
       canSeeAvailability: boolean;
       canSendDateRequests: boolean;
       canSendGifts: boolean;
     }>(`/api/discover${qs}`);
-    setLoading(false);
-    if (!result.success) {
-      setError(result.error.message);
-      return;
-    }
-    setProfiles(result.data.profiles);
-    setSwipeLimit(result.data.swipeLimit);
-    setSwipesUsed(result.data.swipesUsedToday);
-    setCanSeeAvailability(result.data.canSeeAvailability);
-    setCanSendDateRequests(result.data.canSendDateRequests);
-    setCanSendGifts(result.data.canSendGifts);
-    setIndex(0);
-    setMatchResult(null);
-    setDateRequestSent(false);
-    setGiftSent(false);
-    setUndoTarget(null);
   }, []);
+
+  const applyFeedResult = useCallback(
+    (result: Awaited<ReturnType<typeof fetchFeed>>) => {
+      setLoading(false);
+      if (!result.success) {
+        setError(result.error.message);
+        return;
+      }
+      setProfiles(result.data.profiles);
+      setOnBreak(Boolean(result.data.onRamadanBreak));
+      setSwipeLimit(result.data.swipeLimit);
+      setSwipesUsed(result.data.swipesUsedToday);
+      setCanSeeAvailability(result.data.canSeeAvailability);
+      setCanSendDateRequests(result.data.canSendDateRequests);
+      setCanSendGifts(result.data.canSendGifts);
+      setIndex(0);
+      setMatchResult(null);
+      setDateRequestSent(false);
+      setGiftSent(false);
+      setUndoTarget(null);
+    },
+    [],
+  );
 
   useEffect(() => {
     apiFetch<{ canFilterGoals: boolean; maxGoalFilters: number; preferences: { relationshipGoals: string[] } }>(
@@ -141,13 +152,19 @@ export function DiscoverFeed() {
 
     if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
-        (pos) => loadFeed({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-        () => loadFeed(),
+        (pos) => {
+          void fetchFeed({ lat: pos.coords.latitude, lng: pos.coords.longitude }).then(
+            applyFeedResult,
+          );
+        },
+        () => {
+          void fetchFeed().then(applyFeedResult);
+        },
       );
     } else {
-      loadFeed();
+      void fetchFeed().then(applyFeedResult);
     }
-  }, [loadFeed]);
+  }, [fetchFeed, applyFeedResult]);
 
   async function saveGoalFilters(goals: string[]) {
     if (!canFilterGoals) {
@@ -161,8 +178,8 @@ export function DiscoverFeed() {
     if (result.success) {
       setGoalFilters(goals);
       setShowFilters(false);
-      loadFeed();
-    } else if (!result.success) {
+      void fetchFeed().then(applyFeedResult);
+    } else {
       setError(result.error.message);
     }
   }
@@ -224,12 +241,13 @@ export function DiscoverFeed() {
 
   useEffect(() => {
     if (!undoTarget) return;
-    const remaining = undoTarget.expiresAt - Date.now();
-    if (remaining <= 0) {
-      setUndoTarget(null);
-      return;
-    }
-    const timer = setTimeout(() => setUndoTarget(null), remaining);
+    // The timer is the only thing that clears an expired undo: the effect writes
+    // no state synchronously, and a target that expired before mount is cleared
+    // on the next tick instead of during the effect body.
+    const timer = setTimeout(
+      () => setUndoTarget(null),
+      Math.max(0, undoTarget.expiresAt - Date.now()),
+    );
     return () => clearTimeout(timer);
   }, [undoTarget]);
 
@@ -242,6 +260,8 @@ export function DiscoverFeed() {
     if (result.success) {
       setIndex((i) => Math.max(0, i - 1));
       setSwipesUsed((n) => Math.max(0, n - 1));
+      setDateRequestSent(false);
+      setGiftSent(false);
       setUndoTarget(null);
       setMatchResult(null);
       setMatchedProfile(null);
@@ -251,10 +271,8 @@ export function DiscoverFeed() {
     }
   }
 
-  useEffect(() => {
-    setDateRequestSent(false);
-    setGiftSent(false);
-  }, [current?.userId]);
+  const [note, setNote] = useState('');
+  const [noteOpen, setNoteOpen] = useState(false);
 
   async function swipe(action: 'LIKE' | 'PASS') {
     if (!current || swipingRef.current) return;
@@ -265,7 +283,11 @@ export function DiscoverFeed() {
 
     const result = await apiFetch<MatchResult>('/api/discover/swipe', {
       method: 'POST',
-      body: JSON.stringify({ targetUserId: current.userId, action }),
+      body: JSON.stringify({
+        targetUserId: current.userId,
+        action,
+        ...(action === 'LIKE' && note.trim() ? { note: note.trim() } : {}),
+      }),
     });
 
     setTimeout(() => {
@@ -284,6 +306,12 @@ export function DiscoverFeed() {
       }
       setSwipesUsed((n) => n + 1);
       setIndex((i) => i + 1);
+      // A new card starts with a clean slate; this used to happen in an effect
+      // watching the current profile, which caused a second render per swipe.
+      setDateRequestSent(false);
+      setGiftSent(false);
+      setNote('');
+      setNoteOpen(false);
     }, 300);
   }
 
@@ -373,22 +401,54 @@ export function DiscoverFeed() {
         </div>
       ) : null}
 
-      {!current ? (
+      {onBreak ? (
+        <Card className="py-12 text-center">
+          <p className="font-[family-name:var(--font-playfair)] text-lg font-semibold text-foreground/70">
+            You&apos;re taking a Ramadan break
+          </p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Your profile is resting and your matches are safe. Mayla picks up again when Ramadan ends — or
+            whenever you like.
+          </p>
+          <Button
+            className="mt-5"
+            variant="outline"
+            onClick={async () => {
+              await apiFetch('/api/users/me/profile', { method: 'PATCH', body: JSON.stringify({ ramadanMode: 'OFF' }) });
+              window.location.reload();
+            }}
+          >
+            Come back early
+          </Button>
+        </Card>
+      ) : !current ? (
         <Card className="py-12 text-center">
           <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-warm-200/50 dark:bg-warm-400/10">
             <HeartIcon className="h-7 w-7 text-muted-foreground/40" />
           </div>
           <p className="font-[family-name:var(--font-playfair)] text-lg font-semibold text-foreground/70">
-            No more profiles nearby
+            No one left nearby tonight
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
-            Try widening your distance filters or check back later for new faces
+            Widen your distance, or see what&apos;s on this week — events are the best way to meet
+            people in person.
           </p>
           <div className="mt-5 flex flex-wrap justify-center gap-2">
             <Button variant="outline" onClick={() => setShowFilters(true)}>
-              Adjust filters
+              Widen distance
             </Button>
-            <Button onClick={() => loadFeed()}>Refresh</Button>
+            <Button href="/events" variant="outline">
+              See events
+            </Button>
+            <Button
+              onClick={() => {
+                setLoading(true);
+                setError('');
+                void fetchFeed().then(applyFeedResult);
+              }}
+            >
+              Refresh
+            </Button>
           </div>
         </Card>
       ) : (
@@ -524,6 +584,24 @@ export function DiscoverFeed() {
                   {giftSent ? t('giftSent') : t('sendGift')}
                 </Button>
               ) : null}
+              {noteOpen ? (
+                <div>
+                  <textarea
+                    value={note}
+                    onChange={(e) => setNote(e.target.value.slice(0, 200))}
+                    rows={2}
+                    maxLength={200}
+                    placeholder={`Say something to ${current.displayName}…`}
+                    aria-label="Note with your like"
+                    className="w-full resize-none rounded-xl border border-warm-300 bg-transparent p-3 text-sm dark:border-warm-400/20"
+                  />
+                  <p className="text-right text-xs text-muted-foreground">{note.length}/200</p>
+                </div>
+              ) : (
+                <Button variant="outline" size="sm" onClick={() => setNoteOpen(true)}>
+                  Add a note
+                </Button>
+              )}
               <div className="flex gap-3">
               <button
                 type="button"

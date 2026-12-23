@@ -23,7 +23,8 @@ export function LocaleProvider({ children }: { children: React.ReactNode }) {
     apiFetch<{ profile: { locale?: string } }>('/api/users/me/profile').then((r) => {
       if (r.success && r.data.profile?.locale) {
         const next = r.data.profile.locale as Locale;
-        if (['en', 'tl', 'ru', 'es', 'ar'].includes(next)) {
+        // English-only at launch: unknown or removed locales fall back silently.
+        if (next === 'en') {
           setLocaleState(next);
         }
       }

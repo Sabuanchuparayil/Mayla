@@ -4,7 +4,7 @@ import { handleApiError } from '@/lib/api/errors';
 import { apiSuccess } from '@/lib/api/response';
 import { requireCurrentUser } from '@/lib/auth/guard';
 import { getAppBaseUrl } from '@/lib/app-url';
-import { buildInviteLink, buildWhatsAppShareText, getReferralStats } from '@/lib/referral';
+import { buildInviteLink, getReferralStats } from '@/lib/referral';
 
 export async function GET(request: Request) {
   try {
